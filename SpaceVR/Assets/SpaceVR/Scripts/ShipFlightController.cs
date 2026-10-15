@@ -44,6 +44,16 @@ namespace SpaceVR
         public event System.Action<float, Vector3> Collided;
         public float MaxSpeedNow => maxSpeed * (Boost ? boostSpeedMul : 1f);
 
+        // Неисправности (выставляет ShipMalfunctions каждый кадр)
+        /// <summary>Множитель тяги двигателя (0 — заглох).</summary>
+        [System.NonSerialized] public float ThrustMultiplier = 1f;
+        /// <summary>Неуправляемое ускорение вперёд, м/с² (рывок двигателя).</summary>
+        [System.NonSerialized] public float ExtraThrust;
+        /// <summary>Посторонняя угловая скорость, град/с: x — тангаж (нос вниз), y — рыскание вправо, z — крен вправо.</summary>
+        [System.NonSerialized] public Vector3 AngularDisturbance;
+        /// <summary>Эффективность рулей по осям (тангаж, рыскание, крен), 0…1.</summary>
+        [System.NonSerialized] public Vector3 AxisAuthority = Vector3.one;
+
         // Текущий ввод (−1…1, газ/тормоз 0…1) — читают платформа и HUD.
         // Pitch > 0 — нос вниз, Yaw > 0 — вправо, Roll > 0 — крен вправо.
         public float Pitch { get; private set; }
@@ -175,13 +185,14 @@ namespace SpaceVR
             float dt = Time.fixedDeltaTime;
 
             // Повороты: целевая угловая скорость в осях корабля
-            var target = _right * (Pitch * pitchRate) + _up * (Yaw * yawRate) - _fwd * (Roll * rollRate);   // в Unity +вращение вокруг «вперёд» = крен влево
+            var a = AxisAuthority; var d = AngularDisturbance;
+            var target = _right * (Pitch * pitchRate * a.x + d.x) + _up * (Yaw * yawRate * a.y + d.y) - _fwd * (Roll * rollRate * a.z + d.z);   // в Unity +вращение вокруг «вперёд» = крен влево
             var targetW = transform.TransformDirection(target) * Mathf.Deg2Rad;
             _rb.angularVelocity = Vector3.Lerp(_rb.angularVelocity, targetW, 1f - Mathf.Exp(-angularResponse * dt));
 
             // Тяга, стрейф, тормоз
             var fwdW = ForwardWorld;
-            _rb.AddForce(fwdW * (Throttle * maxThrust * (Boost ? boostThrustMul : 1f)) + RightWorld * (Strafe * strafeThrust), ForceMode.Acceleration);
+            _rb.AddForce(fwdW * (Throttle * maxThrust * (Boost ? boostThrustMul : 1f) * ThrustMultiplier + ExtraThrust) + RightWorld * (Strafe * strafeThrust), ForceMode.Acceleration);
             var v = _rb.linearVelocity;
             if (Brake > 0f) v = Vector3.MoveTowards(v, Vector3.zero, Brake * brakeDecel * dt);
 

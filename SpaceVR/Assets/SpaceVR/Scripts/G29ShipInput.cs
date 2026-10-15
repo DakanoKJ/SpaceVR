@@ -71,6 +71,7 @@ namespace SpaceVR
         private readonly Pedal _thr = new Pedal(), _brk = new Pedal(), _clt = new Pedal();
         private float _pitch;
         private float _ffbNext;
+        private bool _ffbPull, _ffbBumpy;
 
         private void Awake()
         {
@@ -149,6 +150,7 @@ namespace SpaceVR
             if (Down("BTN_Home") && PlatformMotionCue.Instance != null) PlatformMotionCue.Instance.ToggleEmergencyStop();
             if (Down("BTN_Plus")) ship.flightAssist = Mathf.Min(3f, ship.flightAssist + 0.2f);
             if (Down("BTN_Minus")) ship.flightAssist = Mathf.Max(0f, ship.flightAssist - 0.2f);
+            if (Down("BTN_Return") && ShipMalfunctions.Instance != null) ShipMalfunctions.Instance.StartReboot();
             if (Down("DIAL_Right")) DialSteps++;
             if (Down("DIAL_Left")) DialSteps--;
 
@@ -157,6 +159,15 @@ namespace SpaceVR
                 _ffbNext = Time.unscaledTime + 0.2f;
                 g.PlaySpringForce(0, centeringSpring, centeringSpring);
                 g.PlayDamperForce(Mathf.RoundToInt(damperAtMaxSpeed * Mathf.Clamp01(ship.Speed / Mathf.Max(1f, ship.maxSpeed))));
+                // поломки ощущаются в руле: тянет при заклинившем маневровом, трясёт при перебоях двигателя
+                var m = ShipMalfunctions.Instance;
+                var f = m != null ? m.Active : ShipMalfunctions.Fault.None;
+                if (f == ShipMalfunctions.Fault.StuckThruster || f == ShipMalfunctions.Fault.YawPull)
+                    { g.PlayConstantForce(Mathf.RoundToInt(m.Side * (f == ShipMalfunctions.Fault.StuckThruster ? 45 : 25))); _ffbPull = true; }
+                else if (_ffbPull) { g.StopConstantForce(); _ffbPull = false; }
+                float shake = m != null ? m.Shake : 0f;
+                if (shake > 0.45f) { g.PlayBumpyRoadEffect(Mathf.RoundToInt(Mathf.Clamp01(shake) * 45f)); _ffbBumpy = true; }
+                else if (_ffbBumpy) { g.StopBumpyRoadEffect(); _ffbBumpy = false; }
             }
         }
 

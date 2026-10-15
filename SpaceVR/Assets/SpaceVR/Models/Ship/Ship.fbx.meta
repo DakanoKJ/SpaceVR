@@ -22,8 +22,18 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: EMIT_Lamp
+    second: {fileID: 2100000, guid: 673e279c9698821438c969eb1919a99e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: EMIT_Mineral
     second: {fileID: 2100000, guid: 1da583079c1f075499c1437030a12d29, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: EMIT_Needle
+    second: {fileID: 2100000, guid: 9a4e1fcf1ac2ac14eab2e6aeedd7f9f1, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -52,8 +62,33 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: MAT_Cable
+    second: {fileID: 2100000, guid: faae9ea9c72d9a043a930d14f2c1bc0d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_CableRed
+    second: {fileID: 2100000, guid: c00fa7118f903704bb12587b67e924e7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_CableYellow
+    second: {fileID: 2100000, guid: d5835dc70bc6ccc429c55d609fe5069c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_GaugeFace
+    second: {fileID: 2100000, guid: dd7744f89dfa7704dae87e61a4cb0e95, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: MAT_Groove
     second: {fileID: 2100000, guid: ce2bbca6f2decfc4c953d34ba38bd51f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_Hazard
+    second: {fileID: 2100000, guid: 2d1507ee16cd44c4a822a83680e6baef, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -69,6 +104,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: MAT_Panel
     second: {fileID: 2100000, guid: 1c579480692c708459831201d19d3d01, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_Red
+    second: {fileID: 2100000, guid: 34385e53bbdb9c84aa880c9a8adf9373, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -99,6 +139,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: MAT_Seat
     second: {fileID: 2100000, guid: 19e46d9a07db552418a661bd1a28ba5c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_Tape
+    second: {fileID: 2100000, guid: 5fa6b903d7681e246a26e4ca28f80141, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -135,7 +180,7 @@ ModelImporter:
     extraExposedTransformPaths: []
     extraUserProperties: []
     clipAnimations: []
-    isReadable: 0
+    isReadable: 1
   meshes:
     lODScreenPercentages: []
     globalScale: 1

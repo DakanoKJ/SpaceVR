@@ -48,6 +48,16 @@ namespace SpaceVR.EditorTools
             new MatDef("MAT_Seat", new Color(0.04f, 0.04f, 0.045f), 0.0f, 0.85f, new Color(1.0f, 1.0f, 1.0f), 0.0f, 1.0f),
             new MatDef("MAT_Trim", new Color(0.35f, 0.37f, 0.4f), 1.0f, 0.25f, new Color(1.0f, 1.0f, 1.0f), 0.0f, 1.0f),
             new MatDef("MAT_White", new Color(0.86f, 0.87f, 0.89f), 0.2f, 0.3f, new Color(1.0f, 1.0f, 1.0f), 0.0f, 1.0f),
+            // детали кабины (индустриальный стиль)
+            new MatDef("MAT_Cable", new Color(0.025f, 0.025f, 0.025f), 0.0f, 0.65f, Color.white, 0.0f, 1.0f),
+            new MatDef("MAT_CableRed", new Color(0.4f, 0.04f, 0.03f), 0.0f, 0.55f, Color.white, 0.0f, 1.0f),
+            new MatDef("MAT_CableYellow", new Color(0.65f, 0.45f, 0.04f), 0.0f, 0.55f, Color.white, 0.0f, 1.0f),
+            new MatDef("MAT_Hazard", new Color(1f, 1f, 1f), 0.0f, 0.6f, Color.white, 0.0f, 1.0f),
+            new MatDef("MAT_Red", new Color(0.5f, 0.03f, 0.02f), 0.1f, 0.35f, Color.white, 0.0f, 1.0f),
+            new MatDef("MAT_Tape", new Color(0.42f, 0.42f, 0.4f), 0.0f, 0.85f, Color.white, 0.0f, 1.0f),
+            new MatDef("MAT_GaugeFace", new Color(1f, 1f, 1f), 0.0f, 0.45f, new Color(1f, 0.75f, 0.45f), 0.25f, 1.0f),
+            new MatDef("EMIT_Needle", new Color(1f, 0.25f, 0.05f), 0.0f, 0.4f, new Color(1f, 0.3f, 0.05f), 3.0f, 1.0f),
+            new MatDef("EMIT_Lamp", new Color(1f, 0.8f, 0.55f), 0.0f, 0.3f, new Color(1f, 0.78f, 0.5f), 2.0f, 1.0f),
         };
 
         static SpaceVRSetup()
@@ -91,6 +101,7 @@ namespace SpaceVR.EditorTools
                 imp.SaveAndReimport();
             }
 
+            CockpitLook.ApplyMaterials();   // потёртый металл, янтарные акценты
             MakePrefab(ModelsShip + "/Ship.fbx", PrefabDir + "/Ship.prefab", false);
             foreach (var guid in AssetDatabase.FindAssets("t:Model", new[] { ModelsAst }))
             {

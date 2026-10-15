@@ -126,6 +126,9 @@ namespace SpaceVR.EditorTools
             if (wheel != null)
                 anim.wheelNormalLocal = wheel.InverseTransformDirection(SpaceVR.CockpitControlsAnimator.WheelNormal(wheel, eye));
             shipRoot.gameObject.AddComponent<SpaceVR.ShipDamage>();
+            shipRoot.gameObject.AddComponent<SpaceVR.ShipMalfunctions>();
+            shipRoot.gameObject.AddComponent<SpaceVR.CockpitLighting>().ship = ctrl;
+            shipRoot.gameObject.AddComponent<SpaceVR.CockpitGauges>().ship = ctrl;
             shipRoot.gameObject.AddComponent<SpaceVR.EngineAudio>();
             var hud = shipRoot.gameObject.AddComponent<SpaceVR.CockpitHUD>();
             hud.ship = ctrl;

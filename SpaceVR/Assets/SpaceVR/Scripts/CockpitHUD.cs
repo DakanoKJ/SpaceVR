@@ -15,8 +15,8 @@ namespace SpaceVR
         public ShipFlightController ship;
         public Text main, left, right, console;
         [Tooltip("Обновлений в секунду")] public float rate = 15f;
-        public Color color = new Color(0.45f, 0.95f, 1f);
-        public Color warn = new Color(1f, 0.55f, 0.2f);
+        public Color color = new Color(1f, 0.7f, 0.28f);     // янтарный монохром, как на старых ЭЛТ
+        public Color warn = new Color(1f, 0.95f, 0.65f);
         public Color danger = new Color(1f, 0.2f, 0.2f);
 
         private ShipDamage _dmg;
@@ -155,17 +155,55 @@ namespace SpaceVR
             if (Time.unscaledTime < _next) return;
             _next = Time.unscaledTime + 1f / Mathf.Max(1f, rate);
             bool dead = _dmg != null && _dmg.Destroyed;
+            var m = ShipMalfunctions.Instance;
+            float power = m != null ? m.Power : 1f;
+            SetPower(main, power); SetPower(left, power); SetPower(right, power); SetPower(console, power);
 
-            if (main != null) main.text = dead ? Colored("КОРАБЛЬ РАЗРУШЕН\n<size=60%>восстановление…</size>", danger) : MainText();
+            if (main != null) main.text = dead ? Colored("КОРАБЛЬ РАЗРУШЕН\n" + Sz("восстановление…", 0.7f), danger) : FaultText(m) + MainText();
             if (left != null) left.text = LeftText();
             if (right != null) right.text = RightText();
             if (console != null) console.text = ConsoleText();
         }
 
+        private int _base = 40;
+        /// <summary>Текст другого размера: у UI Text тег size принимает только пиксели.</summary>
+        private string Sz(string s, float k) => $"<size={Mathf.RoundToInt(_base * k)}>{s}</size>";
+
+        private void Start()
+        {
+            // главный экран: фиксированный базовый размер (автоподбор ломает теги size)
+            if (main != null)
+            {
+                main.resizeTextForBestFit = false;
+                main.verticalOverflow = VerticalWrapMode.Overflow;
+                _base = Mathf.Max(10, Mathf.RoundToInt(main.rectTransform.rect.height * 0.12f));
+                main.fontSize = _base;
+            }
+        }
+
+        private void SetPower(Text t, float p)
+        {
+            if (t == null) return;
+            bool on = p > 0.35f;
+            if (t.enabled != on) t.enabled = on;
+            var c = t.color; c.a = Mathf.Clamp01(0.3f + p); t.color = c;
+        }
+
+        private string FaultText(ShipMalfunctions m)
+        {
+            if (m == null) return "";
+            if (m.Rebooting) return Colored("ПЕРЕЗАПУСК " + Bar(m.RebootProgress, 8), warn) + "\n";
+            bool blink = Mathf.Repeat(Time.unscaledTime, 0.8f) < 0.5f;
+            if (m.Active != ShipMalfunctions.Fault.None)
+                return Colored((blink ? "▲ " : "   ") + ShipMalfunctions.Name(m.Active), danger) + "\n" + Sz("R / ↵ — перезапуск", 0.65f) + "\n";
+            if (Time.time - m.MessageTime < 2.5f) return Colored(m.Message, warn) + "\n";
+            return "";
+        }
+
         private string MainText()
         {
             _sb.Clear();
-            _sb.Append($"<size=170%>{ship.Speed:000}</size> м/с\n");
+            _sb.Append(Sz($"{ship.Speed:000}", 2.2f)).Append(" м/с\n");
             _sb.Append("ТЯГА ").Append(Bar(ship.Throttle, 10));
             if (ship.Boost) _sb.Append('\n').Append(Colored("ФОРСАЖ", warn));
             var rc = RingCourse.Instance;

@@ -3,73 +3,104 @@ using UnityEngine;
 namespace SpaceVR
 {
     /// <summary>
-    /// Процедурные звуки без аудиофайлов: гул двигателя (тон и громкость от газа и скорости),
-    /// свист форсажа, гудение маневровых, удары о корпус и сигнал тревоги при низкой прочности.
+    /// Звук старого корабля — синтез в реальном времени, без аудиофайлов.
+    ///  • двигатель: низкое «рычание» из гармоник с неровными тактами (не шум), суббас, тихий подвывающий подшипник турбины;
+    ///  • дребезг обшивки на оборотах, скрипы и стоны корпуса (чаще при повреждениях);
+    ///  • форсаж — низкий рёв с потрескиванием; маневровые — короткие пшики при движении рулём;
+    ///  • поломки: двигатель чихает и хлопает, гудит электрика при сбое питания, тревога;
+    ///  • удары — глухой удар + звон металла.
     /// </summary>
     [RequireComponent(typeof(ShipFlightController))]
     public class EngineAudio : MonoBehaviour
     {
+        public static EngineAudio Instance { get; private set; }
+
         [Range(0f, 1f)] public float masterVolume = 0.8f;
-        [Tooltip("Плавность изменения звука, 1/с")] public float response = 3f;
+        [Range(0f, 1f)] public float engineVolume = 0.9f;
+        [Range(0f, 1f)] public float turbineWhine = 0.25f;
+        [Range(0f, 1f)] public float hullCreaks = 0.6f;
+        [Range(0f, 1f)] public float thrusterPuffs = 0.5f;
 
         private ShipFlightController _ship;
         private ShipDamage _damage;
-        private AudioSource _engine, _boost, _rcs, _sfx;
-        private AudioClip _hit, _alarm, _ring;
-        private float _thr, _alarmNext;
-        private const int Rate = 44100;
-
-        public static EngineAudio Instance { get; private set; }
+        private ShipMalfunctions _malf;
+        private AudioSource _synthSrc, _sfx;
+        private AudioClip _hit, _ring, _alarm, _beep;
+        private EngineSynth _synth;
+        private float _alarmNext;
+        private Vector3 _prevInput;
 
         private void Awake()
         {
             Instance = this;
             _ship = GetComponent<ShipFlightController>();
             _damage = GetComponent<ShipDamage>();
-            _engine = MakeSource("Engine", MakeEngineLoop(), true);
-            _boost = MakeSource("Boost", MakeNoiseLoop(0.35f), true);
-            _rcs = MakeSource("RCS", MakeNoiseLoop(0.9f), true);
-            _sfx = MakeSource("SFX", null, false);
+            _malf = GetComponent<ShipMalfunctions>();
+
+            var go = new GameObject("Audio Engine Synth");
+            go.transform.SetParent(transform, false);
+            _synthSrc = go.AddComponent<AudioSource>();
+            _synthSrc.clip = AudioClip.Create("Silence", 1024, 1, AudioSettings.outputSampleRate, false);   // нули: звук целиком из синтезатора
+            _synthSrc.loop = true; _synthSrc.spatialBlend = 0f; _synthSrc.playOnAwake = false;
+            _synth = go.AddComponent<EngineSynth>();
+            _synthSrc.Play();
+
+            var sfxGo = new GameObject("Audio SFX");
+            sfxGo.transform.SetParent(transform, false);
+            _sfx = sfxGo.AddComponent<AudioSource>();
+            _sfx.spatialBlend = 0f; _sfx.playOnAwake = false;
             _hit = MakeHit();
-            _alarm = MakeBeep(880f, 0.18f);
             _ring = MakeChime();
+            _alarm = MakeAlarm();
+            _beep = MakeBeep();
         }
 
-        private void OnEnable() => _ship.Collided += OnHit;
-        private void OnDisable() { _ship.Collided -= OnHit; if (Instance == this) Instance = null; }
-
-        private AudioSource MakeSource(string name, AudioClip clip, bool loop)
+        private void OnEnable()
         {
-            var go = new GameObject("Audio " + name);
-            go.transform.SetParent(transform, false);
-            var s = go.AddComponent<AudioSource>();
-            s.clip = clip; s.loop = loop; s.playOnAwake = false;
-            s.spatialBlend = 0f;               // звук «в кабине», не зависит от поворота головы
-            s.volume = 0f;
-            if (loop && clip != null) s.Play();
-            return s;
+            _ship.Collided += OnHit;
+            if (_malf != null) { _malf.Backfire += OnBackfire; _malf.FaultStarted += OnFault; }
+        }
+
+        private void OnDisable()
+        {
+            _ship.Collided -= OnHit;
+            if (_malf != null) { _malf.Backfire -= OnBackfire; _malf.FaultStarted -= OnFault; }
+            if (Instance == this) Instance = null;
         }
 
         private void Update()
         {
-            float k = 1f - Mathf.Exp(-response * Time.deltaTime);
-            bool alive = _damage == null || !_damage.Destroyed;
-            float thrTarget = alive ? _ship.Throttle : 0f;
-            _thr = Mathf.Lerp(_thr, thrTarget, k);
-            float sp = Mathf.Clamp01(_ship.Speed / Mathf.Max(1f, _ship.maxSpeed));
+            bool dead = _damage != null && _damage.Destroyed;
+            float dmg = _damage != null ? 1f - _damage.Hull01 : 0f;
+            float engine = _malf != null ? _malf.Engine : 1f;
+            if (dead) engine = 0f;
 
-            _engine.volume = masterVolume * (alive ? 0.25f + 0.55f * _thr + 0.1f * sp : 0.05f);
-            _engine.pitch = 0.7f + 0.6f * _thr + 0.3f * sp;
-            _boost.volume = Mathf.Lerp(_boost.volume, masterVolume * (alive && _ship.Boost && _ship.Throttle > 0.1f ? 0.45f : 0f), k);
-            _boost.pitch = 0.9f + 0.4f * sp;
-            float man = alive ? Mathf.Clamp01(Mathf.Abs(_ship.Pitch) + Mathf.Abs(_ship.Yaw) + Mathf.Abs(_ship.Roll) + Mathf.Abs(_ship.Strafe)) : 0f;
-            _rcs.volume = Mathf.Lerp(_rcs.volume, masterVolume * 0.12f * man, k * 2f);
-            _rcs.pitch = 1.6f;
+            var s = _synth;
+            s.master = masterVolume;
+            s.engineVol = engineVolume;
+            s.whineVol = turbineWhine;
+            s.creakVol = hullCreaks;
+            s.throttle = dead ? 0f : _ship.Throttle;
+            s.speed01 = Mathf.Clamp01(_ship.Speed / Mathf.Max(1f, _ship.maxSpeed));
+            s.boost = !dead && _ship.Boost && _ship.Throttle > 0.1f ? 1f : 0f;
+            s.engineOn = engine;
+            s.damage = dmg;
+            s.shake = _malf != null ? _malf.Shake : 0.2f;
+            s.buzz = _malf != null ? 1f - _malf.Power : 0f;
 
-            if (_damage != null && alive && _damage.Hull01 < 0.3f && Time.time >= _alarmNext)
+            // маневровые: пшик при начале движения рулём по любой оси
+            var input = new Vector3(_ship.Pitch, _ship.Yaw, _ship.Roll);
+            for (int i = 0; i < 3; i++)
+                if (Mathf.Abs(input[i]) > 0.25f && Mathf.Abs(_prevInput[i]) <= 0.25f) s.Puff(thrusterPuffs * (0.6f + 0.4f * Mathf.Abs(input[i])));
+            _prevInput = input;
+
+            // тревога: поломка или низкая прочность
+            bool fault = _malf != null && _malf.Active != ShipMalfunctions.Fault.None;
+            bool low = _damage != null && !dead && _damage.Hull01 < 0.3f;
+            if ((fault || low) && Time.time >= _alarmNext)
             {
-                _alarmNext = Time.time + 1.2f;
-                _sfx.PlayOneShot(_alarm, masterVolume * 0.35f);
+                _alarmNext = Time.time + (fault ? 1.6f : 2.4f);
+                _sfx.PlayOneShot(fault ? _alarm : _beep, masterVolume * 0.3f);
             }
         }
 
@@ -77,115 +108,86 @@ namespace SpaceVR
         {
             float v = Mathf.Clamp01(dv / 15f);
             _sfx.pitch = Random.Range(0.85f, 1.1f);
-            _sfx.PlayOneShot(_hit, masterVolume * (0.25f + 0.75f * v));
+            _sfx.PlayOneShot(_hit, masterVolume * (0.3f + 0.7f * v));
+            _synth.Creak(0.6f + 0.4f * v);
         }
+
+        private void OnBackfire() => _synth.Bang(0.8f);
+        private void OnFault(ShipMalfunctions.Fault f) { _synth.Creak(0.7f); _alarmNext = 0f; }
 
         public void PlayRing() => _sfx.PlayOneShot(_ring, masterVolume * 0.6f);
 
-        // ---------- синтез ----------
-
-        private static AudioClip MakeEngineLoop()
-        {
-            // 2 с: низкие гармоники с целым числом периодов (бесшовная петля) + коричневый шум
-            int n = Rate * 2;
-            var d = new float[n];
-            var rnd = new System.Random(7);
-            float brown = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                float t = (float)i / Rate;
-                float tone = 0.5f * Mathf.Sin(2 * Mathf.PI * 55f * t) + 0.25f * Mathf.Sin(2 * Mathf.PI * 110f * t)
-                           + 0.12f * Mathf.Sin(2 * Mathf.PI * 165f * t) + 0.06f * Mathf.Sin(2 * Mathf.PI * 330f * t);
-                tone *= 0.85f + 0.15f * Mathf.Sin(2 * Mathf.PI * 3f * t);     // лёгкая пульсация
-                brown = Mathf.Clamp(brown + ((float)rnd.NextDouble() * 2f - 1f) * 0.04f, -1f, 1f) * 0.995f;
-                d[i] = 0.6f * tone + 0.5f * brown;
-            }
-            d = Loopify(d, Rate / 20);
-            var c = AudioClip.Create("EngineLoop", d.Length, 1, Rate, false);
-            c.SetData(d, 0);
-            return c;
-        }
-
-        private static AudioClip MakeNoiseLoop(float brightness)
-        {
-            int n = Rate * 2;
-            var d = new float[n];
-            var rnd = new System.Random(11);
-            float lp = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                float w = (float)rnd.NextDouble() * 2f - 1f;
-                lp += (w - lp) * brightness;
-                d[i] = lp * 0.6f;
-            }
-            d = Loopify(d, Rate / 10);
-            var c = AudioClip.Create("Noise", d.Length, 1, Rate, false);
-            c.SetData(d, 0);
-            return c;
-        }
+        // ---------- готовые клипы ----------
+        private static int Rate => AudioSettings.outputSampleRate;
 
         private static AudioClip MakeHit()
         {
-            int n = (int)(Rate * 0.9f);
+            int r = Rate, n = (int)(r * 1.4f);
             var d = new float[n];
             var rnd = new System.Random(3);
             float lp = 0f;
+            float[] f = { 173f, 411f, 687f, 1129f, 1660f };
+            float[] a = { 0.5f, 0.35f, 0.25f, 0.15f, 0.1f };
+            float[] dec = { 2.5f, 3.5f, 5f, 7f, 9f };
             for (int i = 0; i < n; i++)
             {
-                float t = (float)i / Rate;
-                float env = Mathf.Exp(-t * 6f);
-                lp += (((float)rnd.NextDouble() * 2f - 1f) - lp) * 0.15f;
-                float thud = Mathf.Sin(2 * Mathf.PI * (70f - 30f * t) * t) * Mathf.Exp(-t * 4f);
-                float ring = 0.25f * Mathf.Sin(2 * Mathf.PI * 410f * t) * Mathf.Exp(-t * 3f);   // металл корпуса
-                d[i] = (0.9f * lp * env + thud + ring) * 0.8f;
+                float t = (float)i / r;
+                lp += (((float)rnd.NextDouble() * 2f - 1f) - lp) * 0.08f;
+                float thud = Mathf.Sin(2 * Mathf.PI * (65f - 25f * t) * t) * Mathf.Exp(-t * 7f);
+                float metal = 0f;
+                for (int k = 0; k < f.Length; k++) metal += a[k] * Mathf.Sin(2 * Mathf.PI * f[k] * t) * Mathf.Exp(-t * dec[k]);
+                d[i] = (0.9f * thud + 0.6f * lp * Mathf.Exp(-t * 12f) + 0.45f * metal) * 0.8f;
             }
-            var c = AudioClip.Create("Hit", n, 1, Rate, false);
+            var c = AudioClip.Create("Hit", n, 1, r, false);
             c.SetData(d, 0);
             return c;
         }
 
-        private static AudioClip MakeBeep(float f, float len)
+        private static AudioClip MakeAlarm()
         {
-            int n = (int)(Rate * len);
+            // двухтональный «клаксон» старого корабля
+            int r = Rate, n = (int)(r * 0.7f);
             var d = new float[n];
             for (int i = 0; i < n; i++)
             {
-                float t = (float)i / Rate;
-                float env = Mathf.Clamp01(t * 200f) * Mathf.Clamp01((len - t) * 200f);
-                d[i] = 0.5f * Mathf.Sign(Mathf.Sin(2 * Mathf.PI * f * t)) * env * 0.5f;
+                float t = (float)i / r;
+                float f = t < 0.35f ? 587f : 440f;
+                float env = Mathf.Clamp01(t * 80f) * Mathf.Clamp01((0.7f - t) * 40f) * (t % 0.35f < 0.3f ? 1f : 0.2f);
+                float s = Mathf.Sin(2 * Mathf.PI * f * t) + 0.3f * Mathf.Sin(2 * Mathf.PI * 2 * f * t) + 0.15f * Mathf.Sin(2 * Mathf.PI * 3 * f * t);
+                d[i] = s * env * 0.35f;
             }
-            var c = AudioClip.Create("Beep", n, 1, Rate, false);
+            var c = AudioClip.Create("Alarm", n, 1, r, false);
+            c.SetData(d, 0);
+            return c;
+        }
+
+        private static AudioClip MakeBeep()
+        {
+            int r = Rate, n = (int)(r * 0.25f);
+            var d = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / r;
+                d[i] = 0.3f * Mathf.Sin(2 * Mathf.PI * 880f * t) * Mathf.Clamp01(t * 200f) * Mathf.Exp(-t * 10f);
+            }
+            var c = AudioClip.Create("Beep", n, 1, r, false);
             c.SetData(d, 0);
             return c;
         }
 
         private static AudioClip MakeChime()
         {
-            int n = (int)(Rate * 0.6f);
+            int r = Rate, n = (int)(r * 0.6f);
             var d = new float[n];
             for (int i = 0; i < n; i++)
             {
-                float t = (float)i / Rate;
+                float t = (float)i / r;
                 float f = t < 0.12f ? 660f : 990f;
                 d[i] = 0.4f * Mathf.Sin(2 * Mathf.PI * f * t) * Mathf.Exp(-t * 5f) * Mathf.Clamp01(t * 300f);
             }
-            var c = AudioClip.Create("Chime", n, 1, Rate, false);
+            var c = AudioClip.Create("Chime", n, 1, r, false);
             c.SetData(d, 0);
             return c;
-        }
-
-        /// <summary>Бесшовная петля: хвост вплавляется в начало и отрезается.</summary>
-        private static float[] Loopify(float[] d, int m)
-        {
-            int n = d.Length;
-            var o = new float[n - m];
-            for (int i = 0; i < n - m; i++) o[i] = d[i];
-            for (int i = 0; i < m; i++)
-            {
-                float a = (float)i / m;
-                o[i] = d[i] * a + d[n - m + i] * (1f - a);
-            }
-            return o;
         }
     }
 }

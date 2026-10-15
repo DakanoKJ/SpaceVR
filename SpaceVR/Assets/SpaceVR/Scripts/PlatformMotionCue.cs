@@ -35,6 +35,7 @@ namespace SpaceVR
         [Tooltip("За сколько секунд толчок от вращения уходит в ноль")] public float washout = 1.2f;
         [Tooltip("Сглаживание ускорений, с")] public float accelSmoothing = 0.25f;
         [Tooltip("Предельная скорость наклона кресла, град/с")] public float maxTiltSpeed = 35f;
+        [Tooltip("Вибрация кресла от тряски корпуса, град")] public float vibration = 1.2f;
 
         [Header("Направления (проверить на стенде)")]
         [Tooltip("Инвертировать тангаж на выходе")] public bool invertPitch;
@@ -133,6 +134,15 @@ namespace SpaceVR
             float roll = -swayGain * _accLp.x           // центростремительное ускорение вправо — крен влево (наружу)
                         + rollRateGain * rateHp.z       // начал крениться вправо — толчок вправо
                         + _kickRoll;
+            // вибрация битого корпуса и рывки при поломках
+            var m = ShipMalfunctions.Instance;
+            if (m != null)
+            {
+                float vib = vibration * m.Shake;
+                float tt = Time.time;
+                pitch += vib * (Mathf.Sin(tt * 2f * Mathf.PI * 6.3f) * 0.6f + (Mathf.PerlinNoise(tt * 9f, 1.3f) - 0.5f));
+                roll += vib * (Mathf.Sin(tt * 2f * Mathf.PI * 7.1f + 1f) * 0.6f + (Mathf.PerlinNoise(tt * 8f, 7.7f) - 0.5f));
+            }
             _kickPitch = Mathf.MoveTowards(_kickPitch, 0f, 30f * dt);
             _kickRoll = Mathf.MoveTowards(_kickRoll, 0f, 30f * dt);
 
