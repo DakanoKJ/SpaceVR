@@ -39,6 +39,80 @@ namespace SpaceVR
             else if (t < 9f) _ctrl.SetExternalInput(0, 1, 0, 0, 0);     // поворот вправо
             else if (t < 11f) _ctrl.SetExternalInput(0, 0, 1, 0, 0);    // крен вправо
             else if (t < 14f) _ctrl.SetExternalInput(0, 0, 0, 0, 1);    // тормоз
+            else if (t < 22f) WheelPhase(t);                              // руль G29 (симуляция)
+            else if (t < 75f) Autopilot(t);                               // пролёт трассы колец
+            else if (t < 90f) Ram(t);                                      // таран астероида: урон, разрушение, возврат
+            else if (_g29 != null) _g29.simulate = false;
+
+            var look = Camera.main != null ? Camera.main.GetComponent<DesktopFallbackLook>() : null;
+            if (look != null)
+                look.LookPitch = t > 13.2f && t < 13.8f ? 38f : t > 13.8f && t < 14f ? 0f : t > 16.2f && t < 16.8f ? 38f : t > 19.6f && t < 20.4f ? 62f : t > 16f && t < 21f ? 0f : look.LookPitch;
+            if (!_shot1 && t > 16.5f) { _shot1 = true; ScreenCapture.CaptureScreenshot(Path.Combine(Application.dataPath, "..", "Logs", "spacevr_shot_wheel.png")); }
+            if (!_shot0 && t > 13.5f) { _shot0 = true; ScreenCapture.CaptureScreenshot(Path.Combine(Application.dataPath, "..", "Logs", "spacevr_shot_wheel0.png")); }
+            if (!_shot3 && t > 20.1f) { _shot3 = true; ScreenCapture.CaptureScreenshot(Path.Combine(Application.dataPath, "..", "Logs", "spacevr_shot_pedals.png")); }
+            if (!_shot2 && t > 30f) { _shot2 = true; ScreenCapture.CaptureScreenshot(Path.Combine(Application.dataPath, "..", "Logs", "spacevr_shot_rings.png")); }
+        }
+
+        private G29ShipInput _g29;
+        private bool _shot0, _shot1, _shot2, _shot3, _courseReset;
+        private int _lastPassed = -1;
+
+        private void WheelPhase(float t)
+        {
+            if (_g29 == null) _g29 = FindAnyObjectByType<G29ShipInput>();
+            if (_g29 == null) return;
+            _g29.simulate = true;
+            _g29.simButtons.Clear();
+            if (t < 17f) { _g29.simSteering = 0.25f; _g29.simThrottle = 0.8f; _g29.simBrake = 0; _g29.simClutch = 0; _g29.simGear = 3; _g29.simButtons.Add("BTN_South"); }
+            else if (t < 19f) { _g29.simSteering = -0.2f; _g29.simThrottle = 0.3f; _g29.simGear = 2; _g29.simButtons.Add("BTN_RightShift"); }
+            else if (t < 21f) { _g29.simSteering = 0f; _g29.simThrottle = 0f; _g29.simBrake = 1f; _g29.simClutch = 0.5f; _g29.simGear = 0; }
+            else { _g29.simBrake = 0f; _g29.simClutch = 0f; _g29.simButtons.Add("BTN_Share"); }   // выровнять корабль
+        }
+
+        private Transform _target;
+        private void Ram(float t)
+        {
+            var field = FindAnyObjectByType<AsteroidField>();
+            if (_target == null && field != null && field.transform.childCount > 0)
+            {
+                _target = field.transform.GetChild(0);
+                _target.position = _ctrl.transform.position + _ctrl.ForwardWorld * 90f;
+                File.AppendAllText(_path, $"[{t:F1}] ТАРАН: астероид {_target.name} поставлен в 90 м по курсу\n");
+            }
+            if (_target == null) return;
+            var d = _target.position - _ctrl.transform.position;
+            float x = Vector3.Dot(d, _ctrl.RightWorld), y = Vector3.Dot(d, _ctrl.UpWorld), z = Vector3.Dot(d, _ctrl.ForwardWorld);
+            _ctrl.SetExternalInput(Mathf.Clamp(-y / Mathf.Max(z, 1f) * 4f, -1f, 1f), Mathf.Clamp(x / Mathf.Max(z, 1f) * 4f, -1f, 1f), 0f, 1f, 0f);
+        }
+
+        private void Autopilot(float t)
+        {
+            if (_g29 != null) { _g29.simulate = false; _g29.simButtons.Clear(); }
+            var rc = RingCourse.Instance;
+            if (rc == null) return;
+            if (!_courseReset) { _courseReset = true; rc.Build(_ctrl.transform.position, _ctrl.ForwardWorld); }
+            if (rc.Passed != _lastPassed)
+            {
+                _lastPassed = rc.Passed;
+                File.AppendAllText(_path, $"[{t:F1}] КОЛЬЦА пройдено {rc.Passed}/{rc.Total} время {rc.ElapsedTime:F1}\n");
+            }
+            var ring = rc.NextRing;
+            if (ring == null) { _ctrl.SetExternalInput(0, 0, 0, 0, 0.3f); return; }
+            // целимся в точку перед кольцом по его оси, чтобы входить прямо
+            var aim = ring.position - ring.forward * Mathf.Clamp(rc.NextDistance * 0.3f, 0f, 60f);
+            var d = aim - _ctrl.transform.position;
+            float x = Vector3.Dot(d, _ctrl.RightWorld), y = Vector3.Dot(d, _ctrl.UpWorld), z = Vector3.Dot(d, _ctrl.ForwardWorld);
+            float yaw = Mathf.Clamp(Mathf.Atan2(x, Mathf.Max(z, 1f)) * 4f, -1f, 1f);
+            float pitch = Mathf.Clamp(-Mathf.Atan2(y, Mathf.Max(z, 1f)) * 4f, -1f, 1f);
+            if (z < 0) yaw = x >= 0 ? 1f : -1f;
+            // крен — держать горизонт
+            float bank = Vector3.Dot(_ctrl.RightWorld, Vector3.up);
+            float roll = Mathf.Clamp(bank * 3f, -1f, 1f);
+            float aligned = Mathf.Clamp01(z / Mathf.Max(1f, d.magnitude));
+            float target = 25f + 35f * aligned;
+            float thr = _ctrl.Speed < target ? 1f : 0f;
+            float brk = _ctrl.Speed > target + 8f ? 0.5f : 0f;
+            _ctrl.SetExternalInput(pitch, yaw, roll, thr, brk);
         }
 
         private void FixedUpdate()
@@ -89,7 +163,7 @@ namespace SpaceVR
 
         private void Update()
         {
-            if (Time.time < _next || _n > 30) return;
+            if (Time.time < _next || _n > 80) return;
             _next = Time.time + 1f; _n++;
             var sb = new StringBuilder();
             sb.AppendLine($"--- t={Time.time:F1}");
@@ -111,7 +185,31 @@ namespace SpaceVR
                 var rb = ctrl.GetComponent<Rigidbody>();
                 sb.AppendLine($"ship {ctrl.name} pos {V(ctrl.transform.position)} vel {V(rb.linearVelocity)} speed {ctrl.Speed:F1}");
                 sb.AppendLine($"ship axes fwd {V(ctrl.ForwardWorld)} up {V(ctrl.UpWorld)} right {V(ctrl.RightWorld)}");
-                sb.AppendLine($"input thr {ctrl.Throttle:F2} brk {ctrl.Brake:F2} pitch {ctrl.Pitch:F2} yaw {ctrl.Yaw:F2} roll {ctrl.Roll:F2}");
+                sb.AppendLine($"input thr {ctrl.Throttle:F2} brk {ctrl.Brake:F2} pitch {ctrl.Pitch:F2} yaw {ctrl.Yaw:F2} roll {ctrl.Roll:F2} boost {ctrl.Boost}");
+                var g = ctrl.GetComponent<G29ShipInput>();
+                if (g != null) sb.AppendLine($"g29 active {g.Active} steer {g.Steering:F2} thr {g.ThrottlePedal:F2} brk {g.BrakePedal:F2} clt {g.ClutchPedal:F2} gear {g.Gear} assist {ctrl.flightAssist:F1}");
+                var an = ctrl.GetComponent<CockpitControlsAnimator>();
+                if (an != null)
+                {
+                    sb.Append($"anim wheelAngle {an.WheelAngle:F0}");
+                    foreach (var n in new[] { "CTRL_Wheel", "CTRL_Throttle", "CTRL_Brake", "CTRL_Clutch", "CTRL_Shifter" })
+                    {
+                        var tr = CockpitControlsAnimator.FindDeep(ctrl.transform, n);
+                        if (tr != null) sb.Append($" {n} rot {V(tr.localEulerAngles)}");
+                    }
+                    sb.AppendLine();
+                }
+                var pm = PlatformMotionCue.Instance;
+                if (pm != null) sb.AppendLine($"platform pitch {pm.Pitch:F1} roll {pm.Roll:F1} status '{pm.Status}' acc {V(ctrl.LocalAcceleration)} angv {V(ctrl.LocalAngularVelocity)}");
+                var dm = ctrl.GetComponent<ShipDamage>();
+                if (dm != null) sb.AppendLine($"hull {dm.Hull:F0} destroyed {dm.Destroyed}");
+                var rc = RingCourse.Instance;
+                if (rc != null) sb.AppendLine($"rings {rc.Passed}/{rc.Total} next dist {rc.NextDistance:F0} running {rc.Running} time {rc.ElapsedTime:F1}");
+                var hud = ctrl.GetComponent<CockpitHUD>();
+                if (hud != null && hud.main != null) sb.AppendLine("HUD main: " + hud.main.text.Replace("\n", " | "));
+                if (hud != null && hud.left != null) sb.AppendLine("HUD left: " + hud.left.text.Replace("\n", " | "));
+                if (hud != null && hud.right != null) sb.AppendLine("HUD right: " + hud.right.text.Replace("\n", " | "));
+                if (hud != null && hud.console != null) sb.AppendLine("HUD console: " + hud.console.text.Replace("\n", " | "));
             }
             File.AppendAllText(_path, sb.ToString());
         }

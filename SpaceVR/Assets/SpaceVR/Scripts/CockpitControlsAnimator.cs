@@ -1,0 +1,167 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace SpaceVR
+{
+    /// <summary>
+    /// Двигает виртуальные руль, педали, шифтер и кнопки в кабине так же, как настоящие на G29.
+    /// Без руля — повторяет ввод с клавиатуры (руль поворачивается при крене, педали — при газе/тормозе).
+    /// </summary>
+    public class CockpitControlsAnimator : MonoBehaviour
+    {
+        public ShipFlightController ship;
+        public G29ShipInput wheelInput;
+
+        [Tooltip("Угол руля при полном крене с клавиатуры, град")] public float keyboardWheelDegrees = 90f;
+        [Tooltip("Ход педали, град")] public float pedalTravel = 18f;
+        [Tooltip("Наклон рычага шифтера, град")] public float shifterTilt = 12f;
+        [Tooltip("Ход кнопки, м")] public float buttonTravel = 0.0025f;
+        [Tooltip("Плавность движения")] public float smoothing = 18f;
+        [Tooltip("Ось руля в локальных осях CTRL_Wheel (заполняет сборщик сцены). Ноль — вычислить при старте.")]
+        public Vector3 wheelNormalLocal;
+
+        private Transform _wheel, _shifter, _dial;
+        private Quaternion _wheelRot0, _shifterRot0, _dialRot0;
+        private Vector3 _wheelAxisP, _shifterRightP, _shifterFwdP, _wheelNormalLocal;
+        private readonly List<(Transform t, Quaternion r0, Vector3 axisP, System.Func<float> value)> _pedals = new List<(Transform, Quaternion, Vector3, System.Func<float>)>();
+        private readonly Dictionary<string, (Transform t, Vector3 p0)> _buttons = new Dictionary<string, (Transform, Vector3)>();
+        private float _wheelAngle, _dialAngle;
+        private Vector2 _shift;
+        private readonly Dictionary<Transform, float> _pedalAngles = new Dictionary<Transform, float>();
+
+        public float WheelAngle => _wheelAngle;
+
+        private void Start()
+        {
+            if (ship == null) ship = GetComponentInParent<ShipFlightController>();
+            if (wheelInput == null) wheelInput = GetComponentInParent<G29ShipInput>();
+            if (ship == null) { enabled = false; return; }
+            var root = ship.transform;
+            var eye = FindDeep(root, "PILOT_EyePoint");
+
+            _wheel = FindDeep(root, "CTRL_Wheel");
+            if (_wheel != null)
+            {
+                _wheelRot0 = _wheel.localRotation;
+                var n = wheelNormalLocal.sqrMagnitude > 1e-6f ? _wheel.TransformDirection(wheelNormalLocal).normalized : WheelNormal(_wheel, eye);
+                _wheelAxisP = _wheel.parent.InverseTransformDirection(n);
+                _wheelNormalLocal = _wheel.InverseTransformDirection(n);
+                foreach (var name in new[] { "BTN_South", "BTN_North", "BTN_East", "BTN_West", "BTN_LeftShift", "BTN_RightShift",
+                                             "BTN_LeftBumper", "BTN_RightBumper", "BTN_Plus", "BTN_Minus", "BTN_Return",
+                                             "BTN_Share", "BTN_Options", "BTN_Home", "HAT_DPad" })
+                {
+                    var b = FindDeep(_wheel, name);
+                    if (b != null) _buttons[name] = (b, b.localPosition);
+                }
+                _dial = FindDeep(_wheel, "DIAL_Rotary");
+                if (_dial != null) _dialRot0 = _dial.localRotation;
+            }
+
+            var right = ship.RightWorld;
+            AddPedal(root, "CTRL_Throttle", right, () => wheelInput != null && wheelInput.Active ? wheelInput.ThrottlePedal : ship.Throttle);
+            AddPedal(root, "CTRL_Brake", right, () => wheelInput != null && wheelInput.Active ? wheelInput.BrakePedal : ship.Brake);
+            AddPedal(root, "CTRL_Clutch", right, () => wheelInput != null && wheelInput.Active ? wheelInput.ClutchPedal : 0f);
+
+            _shifter = FindDeep(root, "CTRL_Shifter");
+            if (_shifter != null)
+            {
+                _shifterRot0 = _shifter.localRotation;
+                _shifterRightP = _shifter.parent.InverseTransformDirection(right);
+                _shifterFwdP = _shifter.parent.InverseTransformDirection(ship.ForwardWorld);
+            }
+        }
+
+        private void AddPedal(Transform root, string name, Vector3 rightWorld, System.Func<float> value)
+        {
+            var p = FindDeep(root, name);
+            if (p == null) return;
+            _pedals.Add((p, p.localRotation, p.parent.InverseTransformDirection(rightWorld), value));
+            _pedalAngles[p] = 0f;
+        }
+
+        private void LateUpdate()
+        {
+            float k = 1f - Mathf.Exp(-smoothing * Time.deltaTime);
+            bool wheelMode = wheelInput != null && wheelInput.Active;
+
+            // Руль: положение настоящего руля (±450°) или крен с клавиатуры
+            float target = wheelMode ? wheelInput.Steering * G29ShipInput.WheelLock : ship.Roll * keyboardWheelDegrees;
+            _wheelAngle = wheelMode ? target : Mathf.Lerp(_wheelAngle, target, k);
+            if (_wheel != null) _wheel.localRotation = Quaternion.AngleAxis(_wheelAngle, _wheelAxisP) * _wheelRot0;
+
+            // Педали: верх площадки уходит вперёд
+            foreach (var p in _pedals)
+            {
+                float a = Mathf.Lerp(_pedalAngles[p.t], p.value() * pedalTravel, k);
+                _pedalAngles[p.t] = a;
+                p.t.localRotation = Quaternion.AngleAxis(a, p.axisP) * p.r0;
+            }
+
+            // Шифтер: H-схема G29 (1 3 5 сверху, 2 4 6 снизу, 7 — задняя)
+            if (_shifter != null)
+            {
+                Vector2 g = Vector2.zero;
+                if (wheelMode)
+                {
+                    switch (wheelInput.Gear)
+                    {
+                        case 1: g = new Vector2(-1, 1); break;
+                        case 2: g = new Vector2(-1, -1); break;
+                        case 3: g = new Vector2(0, 1); break;
+                        case 4: g = new Vector2(0, -1); break;
+                        case 5: g = new Vector2(1, 1); break;
+                        case 6: g = new Vector2(1, -1); break;
+                        case 7: g = new Vector2(1.4f, -1); break;
+                    }
+                }
+                _shift = Vector2.Lerp(_shift, g, k);
+                _shifter.localRotation = Quaternion.AngleAxis(_shift.y * shifterTilt, _shifterRightP)
+                                         * Quaternion.AngleAxis(-_shift.x * shifterTilt, _shifterFwdP) * _shifterRot0;
+            }
+
+            // Кнопки руля утапливаются, крутилка поворачивается
+            foreach (var kv in _buttons)
+            {
+                bool on = wheelMode && wheelInput.IsPressed(kv.Key);
+                kv.Value.t.localPosition = kv.Value.p0 - (on ? _wheelNormalLocal * buttonTravel : Vector3.zero);
+            }
+            if (_dial != null && wheelMode)
+            {
+                _dialAngle = Mathf.Lerp(_dialAngle, wheelInput.DialSteps * 30f, k);
+                _dial.localRotation = Quaternion.AngleAxis(_dialAngle, _dial.parent.InverseTransformDirection(_wheel.TransformDirection(_wheelNormalLocal))) * _dialRot0;
+            }
+        }
+
+        /// <summary>Ось руля = нормаль плоскости обода, направленная к пилоту.</summary>
+        public static Vector3 WheelNormal(Transform wheel, Transform eye)
+        {
+            var rim = FindDeep(wheel, "WHEEL_Rim");
+            var mf = rim != null ? rim.GetComponent<MeshFilter>() : null;
+            var c = wheel.position;
+            Vector3 n = eye != null ? (eye.position - c).normalized : wheel.forward;   // запасной вариант: ось смотрит на пилота
+            if (mf != null && mf.sharedMesh != null && (mf.sharedMesh.isReadable || !Application.isPlaying))
+            {
+                var v = mf.sharedMesh.vertices;
+                Vector3 a = c; float best = -1;
+                foreach (var p in v) { var w = rim.TransformPoint(p); float d = (w - c).sqrMagnitude; if (d > best) { best = d; a = w; } }
+                Vector3 b = c; best = -1;
+                foreach (var p in v) { var w = rim.TransformPoint(p); float d = Vector3.Cross(a - c, w - c).sqrMagnitude; if (d > best) { best = d; b = w; } }
+                var cr = Vector3.Cross(a - c, b - c);
+                if (cr.sqrMagnitude > 1e-8f) n = cr.normalized;
+            }
+            if (eye != null && Vector3.Dot(n, eye.position - c) < 0f) n = -n;
+            return n;
+        }
+
+        public static Transform FindDeep(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            foreach (Transform ch in t)
+            {
+                var r = FindDeep(ch, name);
+                if (r != null) return r;
+            }
+            return null;
+        }
+    }
+}

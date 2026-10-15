@@ -34,6 +34,16 @@ namespace SpaceVR
         [Header("Тестовый ввод без руля")]
         public bool keyboardAndGamepad = true;
 
+        [Header("Форсаж")]
+        public float boostThrustMul = 2f;
+        public float boostSpeedMul = 1.5f;
+
+        /// <summary>Форсаж (кнопка ✕ на руле или Left Shift на клавиатуре).</summary>
+        public bool Boost { get; set; }
+        /// <summary>Удар: изменение скорости, м/с, и направление удара в осях корабля (x — вправо, y — вверх, z — вперёд).</summary>
+        public event System.Action<float, Vector3> Collided;
+        public float MaxSpeedNow => maxSpeed * (Boost ? boostSpeedMul : 1f);
+
         // Текущий ввод (−1…1, газ/тормоз 0…1) — читают платформа и HUD.
         // Pitch > 0 — нос вниз, Yaw > 0 — вправо, Roll > 0 — крен вправо.
         public float Pitch { get; private set; }
@@ -57,6 +67,7 @@ namespace SpaceVR
         private Vector3 _prevVel;
         private bool _external;
         private float _extTime;
+        private Quaternion _startRot;
 
         private void Awake()
         {
@@ -65,6 +76,7 @@ namespace SpaceVR
             _rb.linearDamping = 0f;
             _rb.angularDamping = 0.5f;
             _rb.interpolation = RigidbodyInterpolation.Interpolate;
+            _rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;   // на скорости 100+ м/с не проскакивать сквозь астероиды
 
             // Корень модели после импорта может быть повёрнут (Blender → Unity), поэтому оси берём
             // не из transform.up/forward, а из мира: «вверх» — вертикаль сцены, «вперёд» — от глаз к рулю.
@@ -83,6 +95,27 @@ namespace SpaceVR
             _fwd = localForward.normalized;
             _up = Vector3.ProjectOnPlane(localUp, _fwd).normalized;
             _right = Vector3.Cross(_up, _fwd).normalized;
+            _startRot = transform.rotation;
+        }
+
+        /// <summary>Выровнять корабль: горизонт как при старте, курс сохраняется, вращение гасится.</summary>
+        public void ResetOrientation()
+        {
+            _rb.angularVelocity = Vector3.zero;
+            var fwdStart = _startRot * _fwd;
+            var fwdNow = Vector3.ProjectOnPlane(ForwardWorld, Vector3.up);
+            if (fwdNow.sqrMagnitude < 1e-4f) fwdNow = fwdStart;
+            var yaw = Quaternion.FromToRotation(Vector3.ProjectOnPlane(fwdStart, Vector3.up).normalized, fwdNow.normalized);
+            _rb.MoveRotation(yaw * _startRot);
+        }
+
+        private void OnCollisionEnter(Collision c)
+        {
+            float dv = c.impulse.magnitude / Mathf.Max(1f, _rb.mass);
+            if (dv < 0.3f) return;
+            var dirW = c.contactCount > 0 ? (c.GetContact(0).point - _rb.worldCenterOfMass).normalized : -_rb.linearVelocity.normalized;
+            var l = transform.InverseTransformDirection(dirW);
+            Collided?.Invoke(dv, new Vector3(Vector3.Dot(l, _right), Vector3.Dot(l, _up), Vector3.Dot(l, _fwd)));
         }
 
         /// <summary>Ввод от руля G29 и т.п. Пока вызывается — клавиатура игнорируется.</summary>
@@ -104,9 +137,11 @@ namespace SpaceVR
             if (_external || !keyboardAndGamepad) return;
 
             float pitch = 0, yaw = 0, roll = 0, thr = 0, brk = 0, str = 0;
+            bool boost = false;
             var kb = Keyboard.current;
             if (kb != null)
             {
+                boost = kb.leftShiftKey.isPressed;
                 if (kb.wKey.isPressed) thr = 1f;
                 if (kb.sKey.isPressed) brk = 1f;
                 if (kb.aKey.isPressed) roll -= 1f;
@@ -128,7 +163,9 @@ namespace SpaceVR
                 brk = Mathf.Max(brk, gp.leftTrigger.ReadValue());
                 if (gp.leftShoulder.isPressed) str -= 1f;
                 if (gp.rightShoulder.isPressed) str += 1f;
+                boost |= gp.buttonSouth.isPressed;
             }
+            Boost = boost;
             Pitch = Mathf.Clamp(pitch, -1f, 1f); Yaw = Mathf.Clamp(yaw, -1f, 1f); Roll = Mathf.Clamp(roll, -1f, 1f);
             Throttle = Mathf.Clamp01(thr); Brake = Mathf.Clamp01(brk); Strafe = Mathf.Clamp(str, -1f, 1f);
         }
@@ -144,14 +181,15 @@ namespace SpaceVR
 
             // Тяга, стрейф, тормоз
             var fwdW = ForwardWorld;
-            _rb.AddForce(fwdW * (Throttle * maxThrust) + RightWorld * (Strafe * strafeThrust), ForceMode.Acceleration);
+            _rb.AddForce(fwdW * (Throttle * maxThrust * (Boost ? boostThrustMul : 1f)) + RightWorld * (Strafe * strafeThrust), ForceMode.Acceleration);
             var v = _rb.linearVelocity;
             if (Brake > 0f) v = Vector3.MoveTowards(v, Vector3.zero, Brake * brakeDecel * dt);
 
             // Помощь в полёте: боковая составляющая скорости гасится, корабль «следует за носом»
             var along = Vector3.Dot(v, fwdW) * fwdW;
             v = along + (v - along) * Mathf.Exp(-flightAssist * dt);
-            if (v.magnitude > maxSpeed) v = v.normalized * maxSpeed;
+            float vmax = MaxSpeedNow;
+            if (v.magnitude > vmax) v = Vector3.MoveTowards(v, v.normalized * vmax, brakeDecel * 0.5f * dt);   // после форсажа сбрасывает плавно
             _rb.linearVelocity = v;
 
             // Данные для платформы (шаг 3)

@@ -117,6 +117,26 @@ namespace SpaceVR.EditorTools
             var dust = dustGo.AddComponent<SpaceVR.SpaceDust>();
             dust.follow = cam.transform;
 
+            // --- Руль G29, органы управления, урон, звук, экраны ---
+            var g29 = shipRoot.gameObject.AddComponent<SpaceVR.G29ShipInput>();
+            g29.ship = ctrl;
+            var anim = shipRoot.gameObject.AddComponent<SpaceVR.CockpitControlsAnimator>();
+            anim.ship = ctrl;
+            anim.wheelInput = g29;
+            if (wheel != null)
+                anim.wheelNormalLocal = wheel.InverseTransformDirection(SpaceVR.CockpitControlsAnimator.WheelNormal(wheel, eye));
+            shipRoot.gameObject.AddComponent<SpaceVR.ShipDamage>();
+            shipRoot.gameObject.AddComponent<SpaceVR.EngineAudio>();
+            var hud = shipRoot.gameObject.AddComponent<SpaceVR.CockpitHUD>();
+            hud.ship = ctrl;
+            hud.Build(shipRoot);
+
+            // --- Платформа и трасса ---
+            var cue = sys.AddComponent<SpaceVR.PlatformMotionCue>();
+            cue.ship = ctrl;
+            var course = sys.AddComponent<SpaceVR.RingCourse>();
+            course.ship = ctrl;
+
             // --- Сохранение ---
             EditorSceneManager.SaveScene(scene, ScenePath);
             var list = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();

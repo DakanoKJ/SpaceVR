@@ -11,6 +11,8 @@ namespace SpaceVR
     {
         public float sensitivity = 0.15f;
         private float _yaw, _pitch;
+        /// <summary>Наклон взгляда вниз, град (для автотеста и скриншотов).</summary>
+        public float LookPitch { get => _pitch; set => _pitch = value; }
 
         private void LateUpdate()
         {
