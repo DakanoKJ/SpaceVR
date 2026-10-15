@@ -1,0 +1,166 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace SpaceVR
+{
+    /// <summary>
+    /// Аркадная модель полёта корабля. Ось «вперёд» берётся из кабины: от точки глаз к рулю,
+    /// поэтому не зависит от того, как модель повёрнута после импорта.
+    /// Ввод: клавиатура/геймпад (для теста без руля) или внешний (G29 — шаг 2) через SetExternalInput.
+    /// </summary>
+    [RequireComponent(typeof(Rigidbody))]
+    public class ShipFlightController : MonoBehaviour
+    {
+        [Header("Кабина (заполняется сборщиком сцены)")]
+        public Transform eyePoint;   // PILOT_EyePoint
+        public Transform wheel;      // CTRL_Wheel
+        [Tooltip("Оси корабля в его локальных координатах (заполняет сборщик сцены). Ноль — вычислить при старте.")]
+        public Vector3 localForward = Vector3.zero;
+        public Vector3 localUp = Vector3.zero;
+
+        [Header("Тяга")]
+        [Tooltip("Ускорение при полном газе, м/с²")] public float maxThrust = 25f;
+        [Tooltip("Предельная скорость, м/с")] public float maxSpeed = 120f;
+        [Tooltip("Замедление при полном тормозе, м/с²")] public float brakeDecel = 35f;
+        [Tooltip("Ускорение бокового/вертикального смещения, м/с²")] public float strafeThrust = 10f;
+        [Tooltip("Насколько быстро скорость доворачивает за носом (0 — чистый космос)")] public float flightAssist = 0.8f;
+
+        [Header("Повороты, град/с")]
+        public float pitchRate = 45f;
+        public float yawRate = 30f;
+        public float rollRate = 70f;
+        [Tooltip("Резкость отклика на ручку")] public float angularResponse = 4f;
+
+        [Header("Тестовый ввод без руля")]
+        public bool keyboardAndGamepad = true;
+
+        // Текущий ввод (−1…1, газ/тормоз 0…1) — читают платформа и HUD.
+        // Pitch > 0 — нос вниз, Yaw > 0 — вправо, Roll > 0 — крен вправо.
+        public float Pitch { get; private set; }
+        public float Yaw { get; private set; }
+        public float Roll { get; private set; }
+        public float Throttle { get; private set; }
+        public float Brake { get; private set; }
+        public float Strafe { get; private set; }
+
+        public float Speed => _rb != null ? _rb.linearVelocity.magnitude : 0f;
+        /// <summary>Ускорение корабля в его собственных осях (x — вправо, y — вверх, z — вперёд), м/с².</summary>
+        public Vector3 LocalAcceleration { get; private set; }
+        /// <summary>Угловая скорость в собственных осях (x — тангаж, y — рыскание, z — крен), град/с.</summary>
+        public Vector3 LocalAngularVelocity { get; private set; }
+        public Vector3 ForwardWorld => transform.TransformDirection(_fwd);
+        public Vector3 RightWorld => transform.TransformDirection(_right);
+        public Vector3 UpWorld => transform.TransformDirection(_up);
+
+        private Rigidbody _rb;
+        private Vector3 _fwd = Vector3.forward, _up = Vector3.up, _right = Vector3.right; // в локальных осях
+        private Vector3 _prevVel;
+        private bool _external;
+        private float _extTime;
+
+        private void Awake()
+        {
+            _rb = GetComponent<Rigidbody>();
+            _rb.useGravity = false;
+            _rb.linearDamping = 0f;
+            _rb.angularDamping = 0.5f;
+            _rb.interpolation = RigidbodyInterpolation.Interpolate;
+
+            // Корень модели после импорта может быть повёрнут (Blender → Unity), поэтому оси берём
+            // не из transform.up/forward, а из мира: «вверх» — вертикаль сцены, «вперёд» — от глаз к рулю.
+            if (localForward.sqrMagnitude < 1e-6f || localUp.sqrMagnitude < 1e-6f)
+            {
+                var upW = Vector3.up;
+                var fwdW = Vector3.forward;
+                if (eyePoint != null && wheel != null)
+                {
+                    var f = Vector3.ProjectOnPlane(wheel.position - eyePoint.position, upW);
+                    if (f.sqrMagnitude > 1e-4f) fwdW = f.normalized;
+                }
+                localForward = transform.InverseTransformDirection(fwdW);
+                localUp = transform.InverseTransformDirection(upW);
+            }
+            _fwd = localForward.normalized;
+            _up = Vector3.ProjectOnPlane(localUp, _fwd).normalized;
+            _right = Vector3.Cross(_up, _fwd).normalized;
+        }
+
+        /// <summary>Ввод от руля G29 и т.п. Пока вызывается — клавиатура игнорируется.</summary>
+        public void SetExternalInput(float pitch, float yaw, float roll, float throttle, float brake, float strafe = 0f)
+        {
+            Pitch = Mathf.Clamp(pitch, -1f, 1f);
+            Yaw = Mathf.Clamp(yaw, -1f, 1f);
+            Roll = Mathf.Clamp(roll, -1f, 1f);
+            Throttle = Mathf.Clamp01(throttle);
+            Brake = Mathf.Clamp01(brake);
+            Strafe = Mathf.Clamp(strafe, -1f, 1f);
+            _external = true;
+            _extTime = Time.unscaledTime;
+        }
+
+        private void Update()
+        {
+            if (_external && Time.unscaledTime - _extTime > 0.5f) _external = false;
+            if (_external || !keyboardAndGamepad) return;
+
+            float pitch = 0, yaw = 0, roll = 0, thr = 0, brk = 0, str = 0;
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (kb.wKey.isPressed) thr = 1f;
+                if (kb.sKey.isPressed) brk = 1f;
+                if (kb.aKey.isPressed) roll -= 1f;
+                if (kb.dKey.isPressed) roll += 1f;
+                if (kb.upArrowKey.isPressed) pitch += 1f;   // как у самолёта: «от себя» — нос вниз
+                if (kb.downArrowKey.isPressed) pitch -= 1f;
+                if (kb.leftArrowKey.isPressed || kb.qKey.isPressed) yaw -= 1f;
+                if (kb.rightArrowKey.isPressed || kb.eKey.isPressed) yaw += 1f;
+                if (kb.zKey.isPressed) str -= 1f;
+                if (kb.cKey.isPressed) str += 1f;
+            }
+            var gp = Gamepad.current;
+            if (gp != null)
+            {
+                var l = gp.leftStick.ReadValue();
+                var r = gp.rightStick.ReadValue();
+                roll += l.x; pitch += l.y; yaw += r.x;
+                thr = Mathf.Max(thr, gp.rightTrigger.ReadValue());
+                brk = Mathf.Max(brk, gp.leftTrigger.ReadValue());
+                if (gp.leftShoulder.isPressed) str -= 1f;
+                if (gp.rightShoulder.isPressed) str += 1f;
+            }
+            Pitch = Mathf.Clamp(pitch, -1f, 1f); Yaw = Mathf.Clamp(yaw, -1f, 1f); Roll = Mathf.Clamp(roll, -1f, 1f);
+            Throttle = Mathf.Clamp01(thr); Brake = Mathf.Clamp01(brk); Strafe = Mathf.Clamp(str, -1f, 1f);
+        }
+
+        private void FixedUpdate()
+        {
+            float dt = Time.fixedDeltaTime;
+
+            // Повороты: целевая угловая скорость в осях корабля
+            var target = _right * (Pitch * pitchRate) + _up * (Yaw * yawRate) - _fwd * (Roll * rollRate);   // в Unity +вращение вокруг «вперёд» = крен влево
+            var targetW = transform.TransformDirection(target) * Mathf.Deg2Rad;
+            _rb.angularVelocity = Vector3.Lerp(_rb.angularVelocity, targetW, 1f - Mathf.Exp(-angularResponse * dt));
+
+            // Тяга, стрейф, тормоз
+            var fwdW = ForwardWorld;
+            _rb.AddForce(fwdW * (Throttle * maxThrust) + RightWorld * (Strafe * strafeThrust), ForceMode.Acceleration);
+            var v = _rb.linearVelocity;
+            if (Brake > 0f) v = Vector3.MoveTowards(v, Vector3.zero, Brake * brakeDecel * dt);
+
+            // Помощь в полёте: боковая составляющая скорости гасится, корабль «следует за носом»
+            var along = Vector3.Dot(v, fwdW) * fwdW;
+            v = along + (v - along) * Mathf.Exp(-flightAssist * dt);
+            if (v.magnitude > maxSpeed) v = v.normalized * maxSpeed;
+            _rb.linearVelocity = v;
+
+            // Данные для платформы (шаг 3)
+            var acc = (v - _prevVel) / dt;
+            _prevVel = v;
+            var accL = transform.InverseTransformDirection(acc);
+            LocalAcceleration = new Vector3(Vector3.Dot(accL, _right), Vector3.Dot(accL, _up), Vector3.Dot(accL, _fwd));
+            var wL = transform.InverseTransformDirection(_rb.angularVelocity) * Mathf.Rad2Deg;
+            LocalAngularVelocity = new Vector3(Vector3.Dot(wL, _right), Vector3.Dot(wL, _up), -Vector3.Dot(wL, _fwd));   // z > 0 — крен вправо
+        }
+    }
+}
