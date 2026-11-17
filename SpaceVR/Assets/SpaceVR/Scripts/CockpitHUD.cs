@@ -20,7 +20,7 @@ namespace SpaceVR
         public Color danger = new Color(1f, 0.2f, 0.2f);
 
         private ShipDamage _dmg;
-        private G29ShipInput _wheel;
+        private MozaShipInput _wheel;
         private float _next;
         private readonly StringBuilder _sb = new StringBuilder();
 
@@ -33,8 +33,8 @@ namespace SpaceVR
             if (ship == null) { enabled = false; return; }
             if (main == null && left == null && right == null && console == null) Build(ship.transform);
             _dmg = ship.GetComponent<ShipDamage>();
-            _wheel = ship.GetComponentInChildren<G29ShipInput>();
-            if (_wheel == null) _wheel = FindAnyObjectByType<G29ShipInput>();
+            _wheel = ship.GetComponentInChildren<MozaShipInput>();
+            if (_wheel == null) _wheel = FindAnyObjectByType<MozaShipInput>();
         }
 
         // ---------- создание экранов ----------
@@ -242,7 +242,7 @@ namespace SpaceVR
                 _sb.Append(pm.emergencyStop ? Colored("СТОП", danger) : Colored(pm.Status, color));
             }
             bool wheel = _wheel != null && _wheel.Active;
-            _sb.Append(wheel ? $"\nРУЛЬ {_wheel.Steering * G29ShipInput.WheelLock:+0;-0;0}°" : "\nКЛАВИАТУРА");
+            _sb.Append(wheel ? $"\nРУЛЬ {_wheel.WheelAngleDegrees:+0;-0;0}°" : "\nКЛАВИАТУРА");
             return _sb.ToString();
         }
 

@@ -6,7 +6,7 @@ namespace SpaceVR
     /// <summary>
     /// Аркадная модель полёта корабля. Ось «вперёд» берётся из кабины: от точки глаз к рулю,
     /// поэтому не зависит от того, как модель повёрнута после импорта.
-    /// Ввод: клавиатура/геймпад (для теста без руля) или внешний (G29 — шаг 2) через SetExternalInput.
+    /// Ввод: клавиатура/геймпад (для теста без руля) или внешний (руль MOZA — шаг 2) через SetExternalInput.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     public class ShipFlightController : MonoBehaviour
@@ -38,7 +38,7 @@ namespace SpaceVR
         public float boostThrustMul = 2f;
         public float boostSpeedMul = 1.5f;
 
-        /// <summary>Форсаж (кнопка ✕ на руле или Left Shift на клавиатуре).</summary>
+        /// <summary>Форсаж (кнопка A на руле или Left Shift на клавиатуре).</summary>
         public bool Boost { get; set; }
         /// <summary>Удар: изменение скорости, м/с, и направление удара в осях корабля (x — вправо, y — вверх, z — вперёд).</summary>
         public event System.Action<float, Vector3> Collided;
@@ -128,7 +128,7 @@ namespace SpaceVR
             Collided?.Invoke(dv, new Vector3(Vector3.Dot(l, _right), Vector3.Dot(l, _up), Vector3.Dot(l, _fwd)));
         }
 
-        /// <summary>Ввод от руля G29 и т.п. Пока вызывается — клавиатура игнорируется.</summary>
+        /// <summary>Ввод от руля MOZA и т.п. Пока вызывается — клавиатура игнорируется.</summary>
         public void SetExternalInput(float pitch, float yaw, float roll, float throttle, float brake, float strafe = 0f)
         {
             Pitch = Mathf.Clamp(pitch, -1f, 1f);

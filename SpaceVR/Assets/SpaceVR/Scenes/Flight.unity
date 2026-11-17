@@ -5119,11 +5119,7 @@ MonoBehaviour:
   vibration: 1.2
   invertPitch: 0
   invertRoll: 0
-  sendFutuRift: 0
-  futuRiftIp: 127.0.0.1
-  futuRiftPort: 6065
-  futuRiftIntervalMs: 20
-  send2DOF: 0
+  send4DOF: 1
   emergencyStop: 0
   emergencyKey: 65
   showIndicator: 1
@@ -5675,9 +5671,9 @@ MonoBehaviour:
   m_GameObject: {fileID: 1405861001}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 54de51ac519557146b0b7b1b280f3549, type: 3}
+  m_Script: {fileID: 11500000, guid: c2611f0268564cd4a6819eac116b7dca, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::SpaceVR.G29ShipInput
+  m_EditorClassIdentifier: Assembly-CSharp::SpaceVR.MozaShipInput
   ship: {fileID: 1405861011}
   wheelDegreesForFull: 180
   yawFromWheel: 0.35
@@ -5685,9 +5681,6 @@ MonoBehaviour:
   expo: 1.5
   pitchRamp: 3
   clutchPitchesUp: 1
-  forceFeedback: 1
-  centeringSpring: 35
-  damperAtMaxSpeed: 40
   simulate: 0
   simSteering: 0
   simThrottle: 0

@@ -117,12 +117,12 @@ namespace SpaceVR.EditorTools
             var dust = dustGo.AddComponent<SpaceVR.SpaceDust>();
             dust.follow = cam.transform;
 
-            // --- Руль G29, органы управления, урон, звук, экраны ---
-            var g29 = shipRoot.gameObject.AddComponent<SpaceVR.G29ShipInput>();
-            g29.ship = ctrl;
+            // --- Руль MOZA, органы управления, урон, звук, экраны ---
+            var wheelInput = shipRoot.gameObject.AddComponent<SpaceVR.MozaShipInput>();
+            wheelInput.ship = ctrl;
             var anim = shipRoot.gameObject.AddComponent<SpaceVR.CockpitControlsAnimator>();
             anim.ship = ctrl;
-            anim.wheelInput = g29;
+            anim.wheelInput = wheelInput;
             if (wheel != null)
                 anim.wheelNormalLocal = wheel.InverseTransformDirection(SpaceVR.CockpitControlsAnimator.WheelNormal(wheel, eye));
             shipRoot.gameObject.AddComponent<SpaceVR.ShipDamage>();

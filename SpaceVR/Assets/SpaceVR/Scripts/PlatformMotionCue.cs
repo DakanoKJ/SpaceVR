@@ -1,7 +1,4 @@
-using System.IO.MemoryMappedFiles;
-using Futurift;
-using Futurift.DataSenders;
-using Futurift.Options;
+using _4DOF;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -11,8 +8,9 @@ namespace SpaceVR
     /// Переводит движение корабля в наклоны кресла (motion cueing):
     /// разгон — кресло назад, торможение — вперёд, вираж — крен наружу, начало вращения — короткий толчок в его сторону.
     /// Всё сглажено, ограничено ходом платформы и умножено на общую интенсивность.
-    /// Выходы: FutuRift (UDP) и/или 2DOF (общая память). Без них — только экранный индикатор (проверка без стенда).
-    /// Аварийная остановка: Backspace или кнопка PS на руле — кресло плавно возвращается в ноль.
+    /// Выход: платформа 4DOF через приложение X-DOF (общая память Windows, 6 каналов).
+    /// Без стенда — только экранный индикатор (проверка без платформы).
+    /// Аварийная остановка: Backspace или кнопка Home на руле — кресло плавно возвращается в ноль.
     /// </summary>
     public class PlatformMotionCue : MonoBehaviour
     {
@@ -21,7 +19,7 @@ namespace SpaceVR
         public ShipFlightController ship;
         [Range(0f, 1f)] public float intensity = 0.7f;
 
-        [Header("Пределы кресла, град (FutuRift: тангаж −15…+21, крен ±18)")]
+        [Header("Пределы кресла, град (настроить под стенд X-DOF)")]
         public float pitchMin = -15f;
         public float pitchMax = 21f;
         public float rollLimit = 18f;
@@ -41,12 +39,9 @@ namespace SpaceVR
         [Tooltip("Инвертировать тангаж на выходе")] public bool invertPitch;
         [Tooltip("Инвертировать крен на выходе")] public bool invertRoll;
 
-        [Header("Выходы")]
-        public bool sendFutuRift;
-        public string futuRiftIp = "127.0.0.1";
-        public int futuRiftPort = 6065;
-        [Tooltip("Период отправки, мс (в плагине по умолчанию 100 — рывками)")] public int futuRiftIntervalMs = 20;
-        public bool send2DOF;
+        [Header("Выход на платформу 4DOF (X-DOF)")]
+        [Tooltip("Отправлять телеметрию в X-DOF: общая память \"2DOFMemoryDataGrabber\", каналы Pitch, Roll, Yaw, Surge, Sway, Heave")]
+        public bool send4DOF = true;
 
         [Header("Безопасность и отладка")]
         public bool emergencyStop;
@@ -60,11 +55,7 @@ namespace SpaceVR
 
         private Vector3 _accLp, _rateLp;
         private float _kickPitch, _kickRoll;
-        private FutuRiftController _futurift;
-        private MemoryMappedFile _mmf;
-        private MemoryMappedViewAccessor _view;
-        private readonly double[] _dof = new double[6];
-        private float _next2dof;
+        private MotionTelemetrySender _sender;
 
         private void Awake()
         {
@@ -75,34 +66,19 @@ namespace SpaceVR
         private void OnEnable()
         {
             if (ship != null) ship.Collided += OnCollided;
-            if (sendFutuRift)
+            if (send4DOF)
             {
-                try
-                {
-                    _futurift = new FutuRiftController(new UdpPortSender(new UdpOptions { ip = futuRiftIp, port = futuRiftPort }),
-                                                       new FutuRiftOptions { interval = futuRiftIntervalMs });
-                    _futurift.Start();
-                }
-                catch (System.Exception e) { Debug.LogWarning("[Platform] FutuRift не запущен: " + e.Message); _futurift = null; }
-            }
-            if (send2DOF)
-            {
-                try
-                {
-                    _mmf = MemoryMappedFile.CreateOrOpen("2DOFMemoryDataGrabber", 4096);
-                    _view = _mmf.CreateViewAccessor(0, 6 * sizeof(double));
-                }
-                catch (System.Exception e) { Debug.LogWarning("[Platform] 2DOF не запущен: " + e.Message); _view = null; }
+                _sender = new MotionTelemetrySender();
+                _sender.Data.Reset();
+                _sender.Start();
             }
         }
 
         private void OnDisable()
         {
             if (ship != null) ship.Collided -= OnCollided;
-            Send(0f, 0f, Vector3.zero);
-            if (_futurift != null) { _futurift.Pitch = 0; _futurift.Roll = 0; System.Threading.Thread.Sleep(Mathf.Max(50, futuRiftIntervalMs * 3)); _futurift.Stop(); _futurift = null; }
-            _view?.Dispose(); _view = null;
-            _mmf?.Dispose(); _mmf = null;
+            Send(0f, 0f);
+            _sender?.Dispose(); _sender = null;
             if (Instance == this) Instance = null;
         }
 
@@ -155,24 +131,23 @@ namespace SpaceVR
             Pitch = Mathf.MoveTowards(Pitch, pitch, step);
             Roll = Mathf.MoveTowards(Roll, roll, step);
 
-            Send(Pitch, Roll, ship.GetComponent<Rigidbody>() != null ? ship.GetComponent<Rigidbody>().linearVelocity : Vector3.zero);
-            Status = (emergencyStop ? "СТОП  " : "") + (_futurift != null ? "FutuRift " : "") + (_view != null ? "2DOF " : "") +
-                     (_futurift == null && _view == null ? "индикатор" : "");
+            Send(Pitch, Roll);
+            Status = (emergencyStop ? "СТОП  " : "") + (_sender != null && _sender.IsSending ? "4DOF " : "") +
+                     (_sender == null ? "индикатор" : "");
         }
 
-        private void Send(float pitchCue, float rollCue, Vector3 velocity)
+        private void Send(float pitchCue, float rollCue)
         {
-            // В плагинах углы как у Transform в Unity: X > 0 — нос вниз, Z > 0 — крен влево
+            if (_sender == null) return;
+            // Углы как у Transform в Unity: Pitch > 0 — нос вниз, Roll > 0 — крен влево
             float outPitch = (invertPitch ? 1f : -1f) * pitchCue;
             float outRoll = (invertRoll ? 1f : -1f) * rollCue;
-            if (_futurift != null) { _futurift.Pitch = outPitch; _futurift.Roll = outRoll; }
-            if (_view != null && Time.unscaledTime >= _next2dof)
-            {
-                _next2dof = Time.unscaledTime + 0.02f;
-                _dof[0] = outPitch; _dof[1] = 0; _dof[2] = outRoll;
-                _dof[3] = velocity.x; _dof[4] = velocity.y; _dof[5] = velocity.z;
-                _view.WriteArray(0, _dof, 0, 6);
-            }
+            // Рыскание — скорость поворота, град/с; ускорения — в осях корабля, м/с²
+            var rate = ship != null ? ship.LocalAngularVelocity : Vector3.zero;
+            _sender.Data.Set(outPitch, outRoll, rate.y,
+                Mathf.Clamp(_accLp.z, -20f, 20f),
+                Mathf.Clamp(_accLp.x, -20f, 20f),
+                Mathf.Clamp(_accLp.y, -20f, 20f));
         }
 
         private void OnGUI()

@@ -4,13 +4,13 @@ using UnityEngine;
 namespace SpaceVR
 {
     /// <summary>
-    /// Двигает виртуальные руль, педали, шифтер и кнопки в кабине так же, как настоящие на G29.
+    /// Двигает виртуальные руль, педали, шифтер и кнопки в кабине так же, как настоящие на руле MOZA.
     /// Без руля — повторяет ввод с клавиатуры (руль поворачивается при крене, педали — при газе/тормозе).
     /// </summary>
     public class CockpitControlsAnimator : MonoBehaviour
     {
         public ShipFlightController ship;
-        public G29ShipInput wheelInput;
+        public MozaShipInput wheelInput;
 
         [Tooltip("Угол руля при полном крене с клавиатуры, град")] public float keyboardWheelDegrees = 90f;
         [Tooltip("Ход педали, град")] public float pedalTravel = 18f;
@@ -34,7 +34,7 @@ namespace SpaceVR
         private void Start()
         {
             if (ship == null) ship = GetComponentInParent<ShipFlightController>();
-            if (wheelInput == null) wheelInput = GetComponentInParent<G29ShipInput>();
+            if (wheelInput == null) wheelInput = GetComponentInParent<MozaShipInput>();
             if (ship == null) { enabled = false; return; }
             var root = ship.transform;
             var eye = FindDeep(root, "PILOT_EyePoint");
@@ -84,8 +84,8 @@ namespace SpaceVR
             float k = 1f - Mathf.Exp(-smoothing * Time.deltaTime);
             bool wheelMode = wheelInput != null && wheelInput.Active;
 
-            // Руль: положение настоящего руля (±450°) или крен с клавиатуры
-            float target = wheelMode ? wheelInput.Steering * G29ShipInput.WheelLock : ship.Roll * keyboardWheelDegrees;
+            // Руль: положение настоящего руля (реальный угол) или крен с клавиатуры
+            float target = wheelMode ? wheelInput.WheelAngleDegrees : ship.Roll * keyboardWheelDegrees;
             _wheelAngle = wheelMode ? target : Mathf.Lerp(_wheelAngle, target, k);
             if (_wheel != null) _wheel.localRotation = Quaternion.AngleAxis(_wheelAngle, _wheelAxisP) * _wheelRot0;
 
@@ -97,7 +97,7 @@ namespace SpaceVR
                 p.t.localRotation = Quaternion.AngleAxis(a, p.axisP) * p.r0;
             }
 
-            // Шифтер: H-схема G29 (1 3 5 сверху, 2 4 6 снизу, 7 — задняя)
+            // Шифтер: H-схема (1 3 5 сверху, 2 4 6 снизу, 7 — задняя)
             if (_shifter != null)
             {
                 Vector2 g = Vector2.zero;

@@ -39,11 +39,11 @@ namespace SpaceVR
             else if (t < 9f) _ctrl.SetExternalInput(0, 1, 0, 0, 0);     // поворот вправо
             else if (t < 11f) _ctrl.SetExternalInput(0, 0, 1, 0, 0);    // крен вправо
             else if (t < 14f) _ctrl.SetExternalInput(0, 0, 0, 0, 1);    // тормоз
-            else if (t < 22f) WheelPhase(t);                              // руль G29 (симуляция)
+            else if (t < 22f) WheelPhase(t);                              // руль MOZA (симуляция)
             else if (t < 75f) Autopilot(t);                               // пролёт трассы колец
             else if (t < 90f) Ram(t);                                      // таран астероида: урон, разрушение, возврат
             else if (t < 122f) FaultPhase(t);                              // все поломки по очереди + перезапуск
-            else if (_g29 != null) _g29.simulate = false;
+            else if (_wheel != null) _wheel.simulate = false;
 
             var look = Camera.main != null ? Camera.main.GetComponent<DesktopFallbackLook>() : null;
             if (look != null)
@@ -54,20 +54,20 @@ namespace SpaceVR
             if (!_shot2 && t > 30f) { _shot2 = true; ScreenCapture.CaptureScreenshot(Path.Combine(Application.dataPath, "..", "Logs", "spacevr_shot_rings.png")); }
         }
 
-        private G29ShipInput _g29;
+        private MozaShipInput _wheel;
         private bool _shot0, _shot1, _shot2, _shot3, _courseReset;
         private int _lastPassed = -1;
 
         private void WheelPhase(float t)
         {
-            if (_g29 == null) _g29 = FindAnyObjectByType<G29ShipInput>();
-            if (_g29 == null) return;
-            _g29.simulate = true;
-            _g29.simButtons.Clear();
-            if (t < 17f) { _g29.simSteering = 0.25f; _g29.simThrottle = 0.8f; _g29.simBrake = 0; _g29.simClutch = 0; _g29.simGear = 3; _g29.simButtons.Add("BTN_South"); }
-            else if (t < 19f) { _g29.simSteering = -0.2f; _g29.simThrottle = 0.3f; _g29.simGear = 2; _g29.simButtons.Add("BTN_RightShift"); }
-            else if (t < 21f) { _g29.simSteering = 0f; _g29.simThrottle = 0f; _g29.simBrake = 1f; _g29.simClutch = 0.5f; _g29.simGear = 0; }
-            else { _g29.simBrake = 0f; _g29.simClutch = 0f; _g29.simButtons.Add("BTN_Share"); }   // выровнять корабль
+            if (_wheel == null) _wheel = FindAnyObjectByType<MozaShipInput>();
+            if (_wheel == null) return;
+            _wheel.simulate = true;
+            _wheel.simButtons.Clear();
+            if (t < 17f) { _wheel.simSteering = 0.25f; _wheel.simThrottle = 0.8f; _wheel.simBrake = 0; _wheel.simClutch = 0; _wheel.simGear = 3; _wheel.simButtons.Add("BTN_South"); }
+            else if (t < 19f) { _wheel.simSteering = -0.2f; _wheel.simThrottle = 0.3f; _wheel.simGear = 2; _wheel.simButtons.Add("BTN_RightShift"); }
+            else if (t < 21f) { _wheel.simSteering = 0f; _wheel.simThrottle = 0f; _wheel.simBrake = 1f; _wheel.simClutch = 0.5f; _wheel.simGear = 0; }
+            else { _wheel.simBrake = 0f; _wheel.simClutch = 0f; _wheel.simButtons.Add("BTN_Share"); }   // выровнять корабль
         }
 
         private int _faultIdx = -1;
@@ -107,7 +107,7 @@ namespace SpaceVR
 
         private void Autopilot(float t)
         {
-            if (_g29 != null) { _g29.simulate = false; _g29.simButtons.Clear(); }
+            if (_wheel != null) { _wheel.simulate = false; _wheel.simButtons.Clear(); }
             var rc = RingCourse.Instance;
             if (rc == null) return;
             if (!_courseReset) { _courseReset = true; rc.Build(_ctrl.transform.position, _ctrl.ForwardWorld); }
@@ -207,8 +207,8 @@ namespace SpaceVR
                 sb.AppendLine($"ship {ctrl.name} pos {V(ctrl.transform.position)} vel {V(rb.linearVelocity)} speed {ctrl.Speed:F1}");
                 sb.AppendLine($"ship axes fwd {V(ctrl.ForwardWorld)} up {V(ctrl.UpWorld)} right {V(ctrl.RightWorld)}");
                 sb.AppendLine($"input thr {ctrl.Throttle:F2} brk {ctrl.Brake:F2} pitch {ctrl.Pitch:F2} yaw {ctrl.Yaw:F2} roll {ctrl.Roll:F2} boost {ctrl.Boost}");
-                var g = ctrl.GetComponent<G29ShipInput>();
-                if (g != null) sb.AppendLine($"g29 active {g.Active} steer {g.Steering:F2} thr {g.ThrottlePedal:F2} brk {g.BrakePedal:F2} clt {g.ClutchPedal:F2} gear {g.Gear} assist {ctrl.flightAssist:F1}");
+                var g = ctrl.GetComponent<MozaShipInput>();
+                if (g != null) sb.AppendLine($"moza active {g.Active} steer {g.Steering:F2} thr {g.ThrottlePedal:F2} brk {g.BrakePedal:F2} clt {g.ClutchPedal:F2} gear {g.Gear} assist {ctrl.flightAssist:F1}");
                 var an = ctrl.GetComponent<CockpitControlsAnimator>();
                 if (an != null)
                 {
