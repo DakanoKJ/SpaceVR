@@ -5084,11 +5084,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SpaceVR.RingCourse
   ship: {fileID: 1405861011}
   ringCount: 10
-  ringRadius: 14
+  ringRadius: 20
   tubeRadius: 0.9
   spacing: 350
   firstDistance: 250
-  maxTurn: 18
+  maxTurn: 8
+  maxPitchTurn: 4
+  maxPathPitch: 15
   clearRadius: 45
   seed: 2026
   repairPerRing: 5

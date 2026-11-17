@@ -15,11 +15,13 @@ namespace SpaceVR
 
         public ShipFlightController ship;
         public int ringCount = 10;
-        [Tooltip("Радиус кольца (внутренний проём), м")] public float ringRadius = 14f;
+        [Tooltip("Радиус кольца (внутренний проём), м")] public float ringRadius = 20f;
         public float tubeRadius = 0.9f;
         [Tooltip("Расстояние между кольцами, м")] public float spacing = 350f;
         [Tooltip("Первое кольцо на таком расстоянии, м")] public float firstDistance = 250f;
-        [Tooltip("Наибольший увод в сторону между соседними кольцами, град")] public float maxTurn = 18f;
+        [Tooltip("Наибольший увод в сторону между соседними кольцами, град")] public float maxTurn = 8f;
+        [Tooltip("Наибольший подъём/спуск между соседними кольцами, град")] public float maxPitchTurn = 4f;
+        [Tooltip("Предельный наклон трассы к горизонту, град — трасса не ныряет и не уходит в зенит")] public float maxPathPitch = 15f;
         [Tooltip("Убирать астероиды ближе этого к кольцу, м")] public float clearRadius = 45f;
         public int seed = 2026;
         [Tooltip("Отремонтировать корпус за кольцо")] public float repairPerRing = 5f;
@@ -81,10 +83,12 @@ namespace SpaceVR
                 _rings.Add(new Ring { t = go.transform, r = mr });
                 ClearAsteroids(p);
 
-                // следующее кольцо: плавный поворот трассы
+                // следующее кольцо: плавный поворот трассы, без нырков
                 float yaw = ((float)rnd.NextDouble() * 2f - 1f) * maxTurn;
-                float pitch = ((float)rnd.NextDouble() * 2f - 1f) * maxTurn * 0.6f;
+                float pitch = ((float)rnd.NextDouble() * 2f - 1f) * maxPitchTurn;
                 var right = Vector3.Cross(up, dir).normalized;
+                float slope = Mathf.Asin(Mathf.Clamp(Vector3.Dot(dir, up), -1f, 1f)) * Mathf.Rad2Deg;   // наклон трассы к горизонту
+                pitch = Mathf.Clamp(pitch, -maxPathPitch - slope, maxPathPitch - slope);
                 dir = (Quaternion.AngleAxis(yaw, up) * Quaternion.AngleAxis(pitch, right) * dir).normalized;
                 p += dir * spacing;
             }
