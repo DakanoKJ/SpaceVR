@@ -55,6 +55,11 @@ namespace SpaceVR
         private readonly HashSet<string> _pressed = new HashSet<string>();
         private readonly HashSet<string> _prevPressed = new HashSet<string>();
         public bool IsPressed(string name) => _pressed.Contains(name);
+        // Совместимость с InputManager
+        public float pitch => 0f;
+        public float yaw => Steering;
+        public float roll => Steering;
+        public bool Boost => IsPressed("BTN_LeftShift");
         private bool Down(string name) => _pressed.Contains(name) && !_prevPressed.Contains(name);
         private float _pitch;
 
@@ -143,4 +148,3 @@ namespace SpaceVR
         }
     }
 }
-<EOF>

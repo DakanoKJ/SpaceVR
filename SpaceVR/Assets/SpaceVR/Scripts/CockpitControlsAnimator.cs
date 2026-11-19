@@ -20,9 +20,10 @@ namespace SpaceVR
         [Tooltip("Ось руля в локальных осях CTRL_Wheel (заполняет сборщик сцены). Ноль — вычислить при старте.")]
         public Vector3 wheelNormalLocal;
 
-        private Transform _wheel, _shifter, _dial;
-        private Quaternion _wheelRot0, _shifterRot0, _dialRot0;
+        private Transform _wheel, _shifter, _dial, _stick;
+        private Quaternion _wheelRot0, _shifterRot0, _dialRot0, _stickRot0;
         private Vector3 _wheelAxisP, _shifterRightP, _shifterFwdP, _wheelNormalLocal;
+        private Vector3 _stickRightP, _stickFwdP;
         private readonly List<(Transform t, Quaternion r0, Vector3 axisP, System.Func<float> value)> _pedals = new List<(Transform, Quaternion, Vector3, System.Func<float>)>();
         private readonly Dictionary<string, (Transform t, Vector3 p0)> _buttons = new Dictionary<string, (Transform, Vector3)>();
         private float _wheelAngle, _dialAngle;
@@ -57,6 +58,15 @@ namespace SpaceVR
                 if (_dial != null) _dialRot0 = _dial.localRotation;
             }
 
+            // Трастмастер: наклоняется синхронно с рулём (как драйверы в Blender)
+            _stick = FindDeep(root, "CTRL_Thrustmaster");
+            if (_stick != null)
+            {
+                _stickRot0 = _stick.localRotation;
+                _stickRightP = _stick.parent.InverseTransformDirection(ship.RightWorld);
+                _stickFwdP = _stick.parent.InverseTransformDirection(ship.ForwardWorld);
+            }
+
             var right = ship.RightWorld;
             AddPedal(root, "CTRL_Throttle", right, () => wheelInput != null && wheelInput.Active ? wheelInput.ThrottlePedal : ship.Throttle);
             AddPedal(root, "CTRL_Brake", right, () => wheelInput != null && wheelInput.Active ? wheelInput.BrakePedal : ship.Brake);
@@ -88,6 +98,13 @@ namespace SpaceVR
             float target = wheelMode ? wheelInput.WheelAngleDegrees : ship.Roll * keyboardWheelDegrees;
             _wheelAngle = wheelMode ? target : Mathf.Lerp(_wheelAngle, target, k);
             if (_wheel != null) _wheel.localRotation = Quaternion.AngleAxis(_wheelAngle, _wheelAxisP) * _wheelRot0;
+
+            // Трастмастер повторяет поворот руля: боковой наклон 0.8 и лёгкий продольный -0.25
+            if (_stick != null)
+            {
+                _stick.localRotation = Quaternion.AngleAxis(_wheelAngle * 0.8f, _stickRightP)
+                                     * Quaternion.AngleAxis(-_wheelAngle * 0.25f, _stickFwdP) * _stickRot0;
+            }
 
             // Педали: верх площадки уходит вперёд
             foreach (var p in _pedals)

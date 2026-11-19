@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace SpaceVR
@@ -54,6 +55,11 @@ namespace SpaceVR
         private readonly HashSet<string> _pressed = new HashSet<string>();
         private readonly HashSet<string> _prevPressed = new HashSet<string>();
         public bool IsPressed(string name) => _pressed.Contains(name);
+        // Совместимость с InputManager
+        public float pitch => Steering;
+        public float yaw => Steering * yawFromStick;
+        public float roll => Steering * yawFromStick;
+        public bool Boost => IsPressed("BTN_LeftShift");
         private bool Down(string name) => _pressed.Contains(name) && !_prevPressed.Contains(name);
         private float _pitch;
 
@@ -69,7 +75,7 @@ namespace SpaceVR
             foreach (var b in _pressed) _prevPressed.Add(b);
             _pressed.Clear();
 
-            bool device = ThrustMaster.IsConnected;
+            bool device = ThrustMasterInput.IsConnected;
             Active = simulate || device;
             if (!Active || ship == null) return;
 
@@ -100,7 +106,7 @@ namespace SpaceVR
                 Add("BTN_LeftShift", Input.GetButtonDown("ThrustmasterBoost"));
 
                 // Шифтер (если подключен)
-                int gear = Input.GetAxisRaw("ThrustmasterGear");   // Обычно 0–6, -1 — задняя
+                int gear = Mathf.RoundToInt(Input.GetAxisRaw("ThrustmasterGear"));   // Обычно 0–6, -1 — задняя
                 Gear = gear == -1 ? 7 : Mathf.Clamp(gear, 0, 6);
 
                 // Клавиатура форсажа
@@ -129,4 +135,3 @@ namespace SpaceVR
         public static bool IsConnected => false; // Реализуется через Thrustmaster SDK или Input System
     }
 }
-<EOF>

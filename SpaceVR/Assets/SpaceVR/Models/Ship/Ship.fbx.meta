@@ -57,6 +57,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: MAT_Brushed
+    second: {fileID: 2100000, guid: 2b81237d60c856c41b262fffc9d819b8, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: MAT_Button
     second: {fileID: 2100000, guid: e61c0b54f3d84d84dbc0429d5acba826, type: 2}
   - first:
@@ -77,8 +82,18 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: MAT_Carbon
+    second: {fileID: 2100000, guid: fb35a325a7eabc24980ee1913a92109f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: MAT_GaugeFace
     second: {fileID: 2100000, guid: dd7744f89dfa7704dae87e61a4cb0e95, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_GripWrap
+    second: {fileID: 2100000, guid: c83bfd0265d614249bbdfa5d7c18cce1, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -99,6 +114,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: MAT_Ice
     second: {fileID: 2100000, guid: cc8eef33d6c6ad14f958c80c6984ddb3, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: MAT_Marking
+    second: {fileID: 2100000, guid: 1fc630bc2c199ce4db2ab0588715b9b7, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

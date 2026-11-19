@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -158,4 +159,3 @@ namespace SpaceVR
         public static string GetCurrentDevice() => FindObjectOfType<InputManager>()?.ActiveDevice ?? "KEYBOARD";
     }
 }
-<EOF>
