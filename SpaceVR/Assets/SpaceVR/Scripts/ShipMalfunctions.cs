@@ -23,7 +23,8 @@ namespace SpaceVR
         [Tooltip("Дрожь корпуса, град/с")] public float rattle = 1.5f;
 
         [Header("Неисправности")]
-        public bool randomFaults = true;
+    [Tooltip("Включать случайные поломки (отключено по умолчанию — комфорт для тестов)")]
+    public bool randomFaults = false;
         [Tooltip("Первая поломка не раньше, с")] public float firstFaultDelay = 25f;
         [Tooltip("Пауза между поломками при целом корпусе, с")] public Vector2 interval = new Vector2(25f, 45f);
         [Tooltip("При корпусе 0% поломки чаще во столько раз")] public float damageFrequency = 2.5f;
