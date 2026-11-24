@@ -1,0 +1,574 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.InputSystem;
+using UnityEngine.XR;
+
+namespace SpaceVR
+{
+    /// <summary>
+    /// Главное меню, экран настроек и экран окончания миссии (Debriefing Screen).
+    /// • Работает в мировом пространстве (VR World Space Canvas) прямо перед пилотом в кабине.
+    /// • Управляется мышью (клик), клавиатурой (стрелки/Enter/Esc), а также кнопками джойстика/руля.
+    /// • Поддерживает паузу, переключение режимов, инверсию осей, центровку шлема и подсветку.
+    /// </summary>
+    public class GameMenuManager : MonoBehaviour
+    {
+        public static GameMenuManager Instance { get; private set; }
+
+        public ShipFlightController ship;
+
+        [Header("Настройки")]
+        public bool showMenuAtStart = true;
+        public Key toggleKey = Key.Escape;
+
+        // Панели
+        public enum MenuState { Hidden, MainMenu, Settings, MissionDebriefing }
+        public MenuState CurrentState { get; private set; } = MenuState.Hidden;
+
+        // Ссылки на системы игры
+        private ThrustMasterInput _thrustmaster;
+        private ShipMalfunctions _malfunctions;
+        private CockpitLighting _lighting;
+        private ReactorDeliveryMission _reactorMission;
+        private RingCourse _ringCourse;
+
+        // UI объекты
+        private GameObject _canvasGo;
+        private RectTransform _panelRoot;
+
+        // Тексты и элементы главного меню
+        private GameObject _mainPanelGo;
+        private GameObject _settingsPanelGo;
+        private GameObject _debriefingPanelGo;
+
+        // Детали Debriefing
+        private Text _debriefTitle;
+        private Text _debriefStats;
+        private Text _debriefRank;
+
+        // Детали настроек
+        private Text _txtInvertPitch;
+        private Text _txtSens;
+        private Text _txtDeadzone;
+        private Text _txtFaults;
+        private Text _txtBrightness;
+
+        // Цвета темы (тускло-белая sci-fi стилистика)
+        private readonly Color _colWhite = new Color(0.88f, 0.91f, 0.95f);
+        private readonly Color _colAccent = new Color(0.15f, 0.85f, 1f);
+        private readonly Color _colGreen = new Color(0.2f, 1f, 0.4f);
+        private readonly Color _colWarn = new Color(1f, 0.65f, 0.15f);
+        private readonly Color _colDanger = new Color(1f, 0.25f, 0.25f);
+        private readonly Color _colBg = new Color(0.04f, 0.06f, 0.09f, 0.92f);
+        private readonly Color _colBtnBg = new Color(0.12f, 0.16f, 0.22f, 0.95f);
+
+        private Font _uiFont;
+
+        private void Awake()
+        {
+            Instance = this;
+            _uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (ship == null) ship = FindAnyObjectByType<ShipFlightController>();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        private void Start()
+        {
+            if (ship == null) ship = FindAnyObjectByType<ShipFlightController>();
+            _thrustmaster = FindAnyObjectByType<ThrustMasterInput>();
+            _malfunctions = FindAnyObjectByType<ShipMalfunctions>();
+            _lighting = FindAnyObjectByType<CockpitLighting>();
+            _reactorMission = FindAnyObjectByType<ReactorDeliveryMission>();
+            _ringCourse = FindAnyObjectByType<RingCourse>();
+
+            BuildMenuUI();
+
+            if (showMenuAtStart)
+            {
+                OpenMainMenu();
+            }
+            else
+            {
+                CloseAll();
+            }
+        }
+
+        private void Update()
+        {
+            // Открытие / закрытие меню по Esc
+            if (Keyboard.current != null && Keyboard.current[toggleKey].wasPressedThisFrame)
+            {
+                if (CurrentState == MenuState.Hidden)
+                {
+                    OpenMainMenu();
+                }
+                else if (CurrentState == MenuState.Settings)
+                {
+                    OpenMainMenu();
+                }
+                else if (CurrentState == MenuState.MainMenu)
+                {
+                    CloseAll();
+                }
+            }
+
+            // Быстрый рестарт на экране концовки по пробелу
+            if (CurrentState == MenuState.MissionDebriefing)
+            {
+                if ((Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame) ||
+                    (_thrustmaster != null && _thrustmaster.Boost))
+                {
+                    RestartCurrentMission();
+                }
+            }
+        }
+
+        // =========================================================================
+        // ПЕРЕКЛЮЧЕНИЕ СОСТОЯНИЙ МЕНЮ
+        // =========================================================================
+
+        public void OpenMainMenu()
+        {
+            if (_canvasGo == null) BuildMenuUI();
+            PositionCanvasInFrontOfPilot();
+
+            CurrentState = MenuState.MainMenu;
+            SetCanvasActive(true);
+            _mainPanelGo.SetActive(true);
+            _settingsPanelGo.SetActive(false);
+            _debriefingPanelGo.SetActive(false);
+            Time.timeScale = 0f; // Пауза полета
+            Cursor.visible = true;
+            Cursor.lockState = CursorLockMode.None;
+
+            if (_reactorMission != null)
+            {
+                _reactorMission.SetCockpitVisible(true);
+            }
+        }
+
+        public void OpenSettings()
+        {
+            CurrentState = MenuState.Settings;
+            _mainPanelGo.SetActive(false);
+            _settingsPanelGo.SetActive(true);
+            _debriefingPanelGo.SetActive(false);
+            UpdateSettingsLabels();
+        }
+
+        public void ShowDebriefing(bool success, float elapsed, float stability, float hull, float maxSpeed)
+        {
+            if (_canvasGo == null) BuildMenuUI();
+            PositionCanvasInFrontOfPilot();
+
+            CurrentState = MenuState.MissionDebriefing;
+            SetCanvasActive(true);
+            _mainPanelGo.SetActive(false);
+            _settingsPanelGo.SetActive(false);
+            _debriefingPanelGo.SetActive(true);
+
+            _debriefTitle.text = success ? "<color=#32FF66>● МИССИЯ ВЫПОЛНЕНА ●</color>\n<size=22>РЕАКТОР УСПЕШНО ДОСТАВЛЕН В АНГАР</size>"
+                                         : "<color=#FF4444>▲ МИССИЯ ПРОВАЛЕНА ▲</color>\n<size=22>КРИТИЧЕСКИЙ СРЫВ РЕАКТОРА</size>";
+
+            string rank;
+            Color rankCol;
+            if (!success) { rank = "[ F ]"; rankCol = _colDanger; }
+            else if (stability > 70f && elapsed < 90f) { rank = "[ S - РАНГ ]"; rankCol = _colAccent; }
+            else if (stability > 50f) { rank = "[ A - РАНГ ]"; rankCol = _colGreen; }
+            else if (stability > 25f) { rank = "[ B - РАНГ ]"; rankCol = _colWarn; }
+            else { rank = "[ C - РАНГ ]"; rankCol = _colWhite; }
+
+            _debriefRank.text = $"ИТОГОВЫЙ РАНГ:\n<size=46><color=#{ColorUtility.ToHtmlStringRGB(rankCol)}>{rank}</color></size>";
+
+            int m = (int)(elapsed / 60);
+            float s = elapsed % 60;
+            _debriefStats.text =
+                $"ВРЕМЯ ДОСТАВКИ:    <b>{m:00}:{s:00.0}</b>\n" +
+                $"СТАБИЛЬНОСТЬ ЯДРА: <b>{stability:0}%</b>\n" +
+                $"ПРОЧНОСТЬ КОРПУСА: <b>{hull:0}%</b>\n" +
+                $"МАКС. СКОРОСТЬ:    <b>{maxSpeed:0} м/с</b>";
+
+            Cursor.visible = true;
+            Cursor.lockState = CursorLockMode.None;
+        }
+
+        public void CloseAll()
+        {
+            CurrentState = MenuState.Hidden;
+            SetCanvasActive(false);
+            Time.timeScale = 1f;
+        }
+
+        public void StartReactorMission()
+        {
+            CloseAll();
+            if (_ringCourse != null) _ringCourse.enabled = false;
+            if (_reactorMission != null)
+            {
+                _reactorMission.enabled = true;
+                _reactorMission.ResetMission();
+            }
+            else if (ship != null)
+            {
+                var dmg = ship.GetComponent<ShipDamage>();
+                if (dmg != null) dmg.Respawn();
+                else ship.ResetToSpawn();
+                ship.enabled = true;
+            }
+        }
+
+        public void StartRingCourse()
+        {
+            CloseAll();
+            if (_reactorMission != null)
+            {
+                _reactorMission.SetCockpitVisible(true);
+                _reactorMission.enabled = false;
+            }
+            if (ship != null)
+            {
+                var dmg = ship.GetComponent<ShipDamage>();
+                if (dmg != null) dmg.Respawn();
+                else ship.ResetToSpawn();
+                ship.enabled = true;
+            }
+            if (_ringCourse != null)
+            {
+                _ringCourse.enabled = true;
+                _ringCourse.Build(ship.transform.position, ship.ForwardWorld);
+            }
+        }
+
+        public void RestartCurrentMission()
+        {
+            if (_reactorMission != null && _reactorMission.enabled)
+            {
+                StartReactorMission();
+            }
+            else
+            {
+                StartRingCourse();
+            }
+        }
+
+        public void QuitGame()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
+        // =========================================================================
+        // ПЕРЕКЛЮЧАТЕЛИ НАСТРОЕК
+        // =========================================================================
+
+        public void ToggleInvertPitch()
+        {
+            if (_thrustmaster != null) _thrustmaster.invertPitch = !_thrustmaster.invertPitch;
+            UpdateSettingsLabels();
+        }
+
+        public void CycleSensitivity()
+        {
+            if (_thrustmaster == null) return;
+            if (_thrustmaster.pitchSensitivity < 0.9f) _thrustmaster.pitchSensitivity = 1.0f;
+            else if (_thrustmaster.pitchSensitivity < 1.4f) _thrustmaster.pitchSensitivity = 1.5f;
+            else _thrustmaster.pitchSensitivity = 0.7f;
+            _thrustmaster.rollSensitivity = _thrustmaster.pitchSensitivity;
+            UpdateSettingsLabels();
+        }
+
+        public void CycleDeadzone()
+        {
+            if (_thrustmaster == null) return;
+            if (_thrustmaster.deadzone < 0.035f) _thrustmaster.deadzone = 0.05f;
+            else if (_thrustmaster.deadzone < 0.075f) _thrustmaster.deadzone = 0.10f;
+            else _thrustmaster.deadzone = 0.02f;
+            UpdateSettingsLabels();
+        }
+
+        public void ToggleFaults()
+        {
+            if (_malfunctions != null) _malfunctions.randomFaults = !_malfunctions.randomFaults;
+            UpdateSettingsLabels();
+        }
+
+        public void CycleBrightness()
+        {
+            if (_lighting == null) return;
+            if (_lighting.brightness < 0.7f) _lighting.brightness = 1.0f;
+            else if (_lighting.brightness < 1.3f) _lighting.brightness = 1.6f;
+            else _lighting.brightness = 0.5f;
+            UpdateSettingsLabels();
+        }
+
+        public void RecenterVR()
+        {
+            MozaShipInput.RecenterHeadset();
+            if (ship != null) ship.ResetOrientation();
+        }
+
+        private void UpdateSettingsLabels()
+        {
+            if (_txtInvertPitch != null && _thrustmaster != null)
+                _txtInvertPitch.text = $"ИНВЕРСИЯ ТАНГАЖА: <b>{(_thrustmaster.invertPitch ? "<color=#FFCC00>ВКЛ</color>" : "ВЫКЛ")}</b>";
+
+            if (_txtSens != null && _thrustmaster != null)
+                _txtSens.text = $"ЧУВСТВИТЕЛЬНОСТЬ: <b>{_thrustmaster.pitchSensitivity:0.0}x</b>";
+
+            if (_txtDeadzone != null && _thrustmaster != null)
+                _txtDeadzone.text = $"МЕРТВАЯ ЗОНА СТИКА: <b>{_thrustmaster.deadzone:0.00}</b>";
+
+            if (_txtFaults != null && _malfunctions != null)
+                _txtFaults.text = $"СЛУЧАЙНЫЕ ПОЛОМКИ: <b>{(_malfunctions.randomFaults ? "<color=#FF4444>ВКЛ</color>" : "ВЫКЛ")}</b>";
+
+            if (_txtBrightness != null && _lighting != null)
+                _txtBrightness.text = $"ЯРКОСТЬ КАБИНЫ: <b>{_lighting.brightness:0.0}x</b>";
+        }
+
+        public void PositionCanvasInFrontOfPilot()
+        {
+            if (_canvasGo == null) BuildMenuUI();
+            if (_canvasGo == null) return;
+
+            var cam = Camera.main;
+            if (cam != null)
+            {
+                // Привязываем напрямую к камере пилота в VR!
+                // Это гарантирует:
+                // 1. Экран никогда не отстает в пространстве при движении корабля.
+                // 2. Экран всегда прямо перед глазами на комфортной дистанции 1.10м.
+                // 3. Экран никогда не переворачивается (localRotation = identity).
+                _canvasGo.transform.SetParent(cam.transform, false);
+                _canvasGo.transform.localPosition = new Vector3(0f, -0.04f, 1.10f);
+                _canvasGo.transform.localRotation = Quaternion.identity;
+                _canvasGo.transform.localScale = Vector3.one * 0.0016f;
+
+                var canvas = _canvasGo.GetComponent<Canvas>();
+                if (canvas != null) canvas.worldCamera = cam;
+            }
+            else
+            {
+                // Fallback для режима без VR
+                Transform headT = ship != null ? CockpitControlsAnimator.FindDeep(ship.transform, "PILOT_EyePoint") : null;
+                Transform rootT = headT != null ? headT : (ship != null ? ship.transform : null);
+                if (rootT != null)
+                {
+                    _canvasGo.transform.SetParent(rootT, false);
+                    _canvasGo.transform.localPosition = new Vector3(0f, 0f, 1.10f);
+                    _canvasGo.transform.localRotation = Quaternion.identity;
+                    _canvasGo.transform.localScale = Vector3.one * 0.0016f;
+                }
+            }
+        }
+
+        private void SetCanvasActive(bool on)
+        {
+            if (_canvasGo != null) _canvasGo.SetActive(on);
+        }
+
+        // =========================================================================
+        // СОЗДАНИЕ ГОЛОГРАФИЧЕСКОГО UI (VR WORLD SPACE CANVAS)
+        // =========================================================================
+
+        private void BuildMenuUI()
+        {
+            if (_canvasGo != null) Destroy(_canvasGo);
+
+            _canvasGo = new GameObject("SpaceVR_Menu_Canvas");
+
+            var canvas = _canvasGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = 3000;
+            canvas.worldCamera = Camera.main;
+            _canvasGo.AddComponent<GraphicRaycaster>();
+
+            var rt = _canvasGo.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(900f, 620f);
+            rt.localScale = Vector3.one * 0.0016f; // Четкий масштаб в VR
+
+            _panelRoot = rt;
+
+            PositionCanvasInFrontOfPilot();
+
+            // Фоновая стеклянная панель
+            var bgGo = CreateImage("Menu_Background", _panelRoot, Vector2.zero, new Vector2(900f, 620f), _colBg);
+            var outline = bgGo.AddComponent<Outline>();
+            outline.effectColor = _colAccent * 0.5f;
+            outline.effectDistance = new Vector2(2f, -2f);
+
+            // 1. Главное меню
+            BuildMainMenuPanel();
+
+            // 2. Меню настроек
+            BuildSettingsPanel();
+
+            // 3. Экран концовки
+            BuildDebriefingPanel();
+        }
+
+        private void BuildMainMenuPanel()
+        {
+            _mainPanelGo = CreateEmpty("Panel_MainMenu", _panelRoot);
+            var pRt = _mainPanelGo.GetComponent<RectTransform>();
+
+            // Заголовок
+            CreateText("Title", pRt, new Vector2(0f, 230f), new Vector2(800f, 80f),
+                "<b><size=44>SPACE VR</size></b>\n<size=18><color=#26D6FF>СИМУЛЯТОР КОРАБЛЯ & СТЫКОВКИ</color></size>", 32, TextAnchor.MiddleCenter, _colWhite);
+
+            // Кнопки
+            CreateButton("Btn_StartReactor", pRt, new Vector2(0f, 110f), new Vector2(560f, 65f),
+                "<b>1. НАЧАТЬ: ДОСТАВКА РЕАКТОРА</b>", StartReactorMission);
+
+            CreateButton("Btn_StartRings", pRt, new Vector2(0f, 30f), new Vector2(560f, 65f),
+                "<b>2. ТРЕНИРОВКА: ПОЛЕТ СКВОЗЬ КОЛЬЦА</b>", StartRingCourse);
+
+            CreateButton("Btn_Settings", pRt, new Vector2(0f, -50f), new Vector2(560f, 65f),
+                "<b>3. НАСТРОЙКИ УПРАВЛЕНИЯ & VR</b>", OpenSettings);
+
+            CreateButton("Btn_Resume", pRt, new Vector2(0f, -130f), new Vector2(560f, 65f),
+                "<b>4. ПРОДОЛЖИТЬ ПОЛЕТ (ESC)</b>", CloseAll);
+
+            CreateButton("Btn_Quit", pRt, new Vector2(0f, -210f), new Vector2(560f, 55f),
+                "<color=#FF8888>5. ВЫХОД ИЗ ИГРЫ</color>", QuitGame);
+        }
+
+        private void BuildSettingsPanel()
+        {
+            _settingsPanelGo = CreateEmpty("Panel_Settings", _panelRoot);
+            var pRt = _settingsPanelGo.GetComponent<RectTransform>();
+
+            CreateText("SettingsTitle", pRt, new Vector2(0f, 240f), new Vector2(800f, 60f),
+                "<b><size=34>НАСТРОЙКИ СИМУЛЯЦИИ</size></b>", 28, TextAnchor.MiddleCenter, _colWhite);
+
+            _txtInvertPitch = CreateButton("Btn_Invert", pRt, new Vector2(0f, 150f), new Vector2(620f, 55f),
+                "ИНВЕРСИЯ ТАНГАЖА: ВЫКЛ", ToggleInvertPitch).GetComponentInChildren<Text>();
+
+            _txtSens = CreateButton("Btn_Sens", pRt, new Vector2(0f, 85f), new Vector2(620f, 55f),
+                "ЧУВСТВИТЕЛЬНОСТЬ: 1.0x", CycleSensitivity).GetComponentInChildren<Text>();
+
+            _txtDeadzone = CreateButton("Btn_Deadzone", pRt, new Vector2(0f, 20f), new Vector2(620f, 55f),
+                "МЕРТВАЯ ЗОНА СТИКА: 0.04", CycleDeadzone).GetComponentInChildren<Text>();
+
+            _txtFaults = CreateButton("Btn_Faults", pRt, new Vector2(0f, -45f), new Vector2(620f, 55f),
+                "СЛУЧАЙНЫЕ ПОЛОМКИ: ВЫКЛ", ToggleFaults).GetComponentInChildren<Text>();
+
+            _txtBrightness = CreateButton("Btn_Bright", pRt, new Vector2(0f, -110f), new Vector2(620f, 55f),
+                "ЯРКОСТЬ КАБИНЫ: 1.0x", CycleBrightness).GetComponentInChildren<Text>();
+
+            CreateButton("Btn_Recenter", pRt, new Vector2(0f, -175f), new Vector2(620f, 55f),
+                "<b>СБРОСИТЬ ВИД ШЛЕМА (RECENTER VR)</b>", RecenterVR);
+
+            CreateButton("Btn_Back", pRt, new Vector2(0f, -245f), new Vector2(350f, 50f),
+                "<b>< НАЗАД В МЕНЮ</b>", OpenMainMenu);
+        }
+
+        private void BuildDebriefingPanel()
+        {
+            _debriefingPanelGo = CreateEmpty("Panel_Debriefing", _panelRoot);
+            var pRt = _debriefingPanelGo.GetComponent<RectTransform>();
+
+            _debriefTitle = CreateText("DebriefTitle", pRt, new Vector2(0f, 220f), new Vector2(800f, 90f),
+                "● МИССИЯ ЗАВЕРШЕНА ●", 28, TextAnchor.MiddleCenter, _colWhite);
+
+            _debriefStats = CreateText("DebriefStats", pRt, new Vector2(-120f, 60f), new Vector2(480f, 200f),
+                "Статистика...", 24, TextAnchor.MiddleLeft, _colWhite);
+
+            _debriefRank = CreateText("DebriefRank", pRt, new Vector2(250f, 60f), new Vector2(300f, 200f),
+                "РАНГ:\n[ S ]", 26, TextAnchor.MiddleCenter, _colAccent);
+
+            CreateButton("Btn_Retry", pRt, new Vector2(0f, -110f), new Vector2(560f, 65f),
+                "<b>ПОВТОРИТЬ ПОЛЕТ (SPACE / КУРОК)</b>", RestartCurrentMission);
+
+            CreateButton("Btn_ToMenu", pRt, new Vector2(0f, -190f), new Vector2(560f, 55f),
+                "<b>ГЛАВНОЕ МЕНЮ (ESC)</b>", OpenMainMenu);
+        }
+
+        // =========================================================================
+        // ВСПОМОГАТЕЛЬНЫЕ UI ХЕЛПЕРЫ
+        // =========================================================================
+
+        private GameObject CreateEmpty(string name, RectTransform parent)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            var rt = go.GetComponent<RectTransform>();
+            rt.SetParent(parent, false);
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            return go;
+        }
+
+        private GameObject CreateImage(string name, RectTransform parent, Vector2 pos, Vector2 size, Color color)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            var rt = go.GetComponent<RectTransform>();
+            rt.SetParent(parent, false);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            var img = go.GetComponent<Image>();
+            img.color = color;
+            return go;
+        }
+
+        private Text CreateText(string name, RectTransform parent, Vector2 pos, Vector2 size, string text, int fontSize, TextAnchor anchor, Color color)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Text));
+            var rt = go.GetComponent<RectTransform>();
+            rt.SetParent(parent, false);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            var t = go.GetComponent<Text>();
+            t.font = _uiFont;
+            t.text = text;
+            t.fontSize = fontSize;
+            t.alignment = anchor;
+            t.color = color;
+            t.supportRichText = true;
+            return t;
+        }
+
+        private GameObject CreateButton(string name, RectTransform parent, Vector2 pos, Vector2 size, string text, UnityEngine.Events.UnityAction onClick)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            var rt = go.GetComponent<RectTransform>();
+            rt.SetParent(parent, false);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+
+            var img = go.GetComponent<Image>();
+            img.color = _colBtnBg;
+
+            var btn = go.GetComponent<Button>();
+            var colors = btn.colors;
+            colors.normalColor = _colBtnBg;
+            colors.highlightedColor = _colBtnBg * 1.5f + new Color(0.05f, 0.15f, 0.25f, 0f);
+            colors.pressedColor = _colAccent * 0.8f;
+            btn.colors = colors;
+            btn.onClick.AddListener(onClick);
+
+            // Текст внутри кнопки
+            var tgo = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            var trt = tgo.GetComponent<RectTransform>();
+            trt.SetParent(rt, false);
+            trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
+            trt.offsetMin = Vector2.zero; trt.offsetMax = Vector2.zero;
+
+            var t = tgo.GetComponent<Text>();
+            t.font = _uiFont;
+            t.text = text;
+            t.fontSize = 22;
+            t.alignment = TextAnchor.MiddleCenter;
+            t.color = _colWhite;
+            t.supportRichText = true;
+
+            return go;
+        }
+    }
+}

@@ -13,8 +13,8 @@ namespace SpaceVR
     {
         public ShipFlightController ship;
         [Range(0f, 3f)] public float brightness = 1f;
-        public Color warm = new Color(1f, 0.86f, 0.68f);
-        public Color amber = new Color(1f, 0.68f, 0.4f);
+        public Color warm = new Color(0.85f, 0.88f, 0.92f);   // тускло-белый плафон
+        public Color amber = new Color(0.78f, 0.82f, 0.88f);  // тускло-белая подсветка консолей (вместо оранжевого)
         public Color alarm = new Color(1f, 0.08f, 0.04f);
         [Tooltip("Тени от плафона (дороже)")] public bool overheadShadows = true;
 
@@ -36,11 +36,11 @@ namespace SpaceVR
             var E = eyeT != null ? eyeT.position : ship.transform.position + Vector3.up * 1.2f;
             var F = ship.ForwardWorld; var U = ship.UpWorld; var R = ship.RightWorld;
 
-            var dome = Add("Lamp Overhead", LightType.Spot, E + U * 0.42f + F * 0.12f, -U * 0.75f + F * 0.65f, warm, 0.9f, 3.2f, 110f, overheadShadows);
-            Add("Lamp Console L", LightType.Point, E - R * 0.5f - U * 0.56f + F * 0.38f, Vector3.zero, amber, 0.22f, 0.75f, 0, false);
-            var right = Add("Lamp Console R", LightType.Point, E + R * 0.5f - U * 0.56f + F * 0.38f, Vector3.zero, amber, 0.22f, 0.75f, 0, false);
-            Add("Lamp Footwell", LightType.Point, E - U * 0.95f + F * 0.75f, Vector3.zero, amber, 0.35f, 1.0f, 0, false);
-            Add("Lamp Dash", LightType.Point, E - U * 0.25f + F * 0.45f, Vector3.zero, warm, 0.15f, 0.7f, 0, false);
+            var dome = Add("Lamp Overhead", LightType.Spot, E + U * 0.42f + F * 0.12f, -U * 0.75f + F * 0.65f, warm, 0.65f, 3.2f, 110f, overheadShadows);
+            Add("Lamp Console L", LightType.Point, E - R * 0.5f - U * 0.56f + F * 0.38f, Vector3.zero, amber, 0.16f, 0.75f, 0, false);
+            var right = Add("Lamp Console R", LightType.Point, E + R * 0.5f - U * 0.56f + F * 0.38f, Vector3.zero, amber, 0.16f, 0.75f, 0, false);
+            Add("Lamp Footwell", LightType.Point, E - U * 0.95f + F * 0.75f, Vector3.zero, amber, 0.22f, 1.0f, 0, false);
+            Add("Lamp Dash", LightType.Point, E - U * 0.25f + F * 0.45f, Vector3.zero, warm, 0.12f, 0.7f, 0, false);
             right.faulty = true;   // эта лампа барахлит
 
             _beaconPivot = new GameObject("Beacon Pivot").transform;

@@ -15,9 +15,9 @@ namespace SpaceVR
         public ShipFlightController ship;
         public Text main, left, right, console;
         [Tooltip("Обновлений в секунду")] public float rate = 15f;
-        public Color color = new Color(1f, 0.7f, 0.28f);     // янтарный монохром, как на старых ЭЛТ
-        public Color warn = new Color(1f, 0.95f, 0.65f);
-        public Color danger = new Color(1f, 0.2f, 0.2f);
+        public Color color = new Color(0.86f, 0.89f, 0.93f);     // тускло-белый интерфейс
+        public Color warn = new Color(0.96f, 0.93f, 0.78f);      // мягкий бледно-золотой/белый
+        public Color danger = new Color(1f, 0.25f, 0.25f);
 
         private ShipDamage _dmg;
         private MozaShipInput _wheel;
@@ -206,14 +206,36 @@ namespace SpaceVR
             _sb.Append(Sz($"{ship.Speed:000}", 2.2f)).Append(" м/с\n");
             _sb.Append("ТЯГА ").Append(Bar(ship.Throttle, 10));
             if (ship.Boost) _sb.Append('\n').Append(Colored("ФОРСАЖ", warn));
-            var rc = RingCourse.Instance;
-            if (rc != null && rc.NextRing != null)
+
+            var rdm = ReactorDeliveryMission.Instance;
+            if (rdm != null)
             {
-                var d = rc.NextRing.position - ship.transform.position;
-                float x = Vector3.Dot(d, ship.RightWorld), y = Vector3.Dot(d, ship.UpWorld), z = Vector3.Dot(d, ship.ForwardWorld);
-                string arrow = z > 0 && Mathf.Abs(x) < z * 0.15f && Mathf.Abs(y) < z * 0.15f ? "●"
-                    : Mathf.Abs(x) > Mathf.Abs(y) ? (x > 0 ? "►" : "◄") : (y > 0 ? "▲" : "▼");
-                _sb.Append($"\nКОЛЬЦО {rc.Passed + 1}  {arrow}  {d.magnitude:0} м");
+                var stabColor = rdm.ReactorStability > 60f ? color : rdm.ReactorStability > 30f ? warn : danger;
+                _sb.Append("\nРЕАКТОР ").Append(Colored($"{rdm.ReactorStability:0}%", stabColor)).Append(" ").Append(Colored(Bar(rdm.ReactorStability / 100f, 6), stabColor));
+                if (rdm.HangarEntrance != null)
+                {
+                    var d = rdm.HangarEntrance.position - ship.transform.position;
+                    float x = Vector3.Dot(d, ship.RightWorld), y = Vector3.Dot(d, ship.UpWorld), z = Vector3.Dot(d, ship.ForwardWorld);
+                    string arrow = z > 0 && Mathf.Abs(x) < z * 0.15f && Mathf.Abs(y) < z * 0.15f ? "●"
+                        : Mathf.Abs(x) > Mathf.Abs(y) ? (x > 0 ? "►" : "◄") : (y > 0 ? "▲" : "▼");
+                    _sb.Append($"\nСТАНЦИЯ {arrow} {rdm.DistanceToStation:0} м");
+                }
+                if (rdm.State == ReactorDeliveryMission.MissionState.DockingSequence || rdm.State == ReactorDeliveryMission.MissionState.Docked)
+                {
+                    _sb.Append('\n').Append(Colored(rdm.MissionStatusText, warn));
+                }
+            }
+            else
+            {
+                var rc = RingCourse.Instance;
+                if (rc != null && rc.NextRing != null)
+                {
+                    var d = rc.NextRing.position - ship.transform.position;
+                    float x = Vector3.Dot(d, ship.RightWorld), y = Vector3.Dot(d, ship.UpWorld), z = Vector3.Dot(d, ship.ForwardWorld);
+                    string arrow = z > 0 && Mathf.Abs(x) < z * 0.15f && Mathf.Abs(y) < z * 0.15f ? "●"
+                        : Mathf.Abs(x) > Mathf.Abs(y) ? (x > 0 ? "►" : "◄") : (y > 0 ? "▲" : "▼");
+                    _sb.Append($"\nКОЛЬЦО {rc.Passed + 1}  {arrow}  {d.magnitude:0} м");
+                }
             }
             return _sb.ToString();
         }
@@ -242,12 +264,35 @@ namespace SpaceVR
                 _sb.Append(pm.emergencyStop ? Colored("СТОП", danger) : Colored(pm.Status, color));
             }
             bool wheel = _wheel != null && _wheel.Active;
-            _sb.Append(wheel ? $"\nРУЛЬ {_wheel.WheelAngleDegrees:+0;-0;0}°" : "\nКЛАВИАТУРА");
+            var tm = ThrustMasterInput.Instance;
+            if (tm != null && tm.Active)
+            {
+                _sb.Append($"\nTM: {tm.DeviceName}\nТ:{tm.pitch:+0.0;-0.0} К:{tm.roll:+0.0;-0.0} Р:{tm.yaw:+0.0;-0.0}");
+            }
+            else if (wheel)
+            {
+                _sb.Append($"\nРУЛЬ {_wheel.WheelAngleDegrees:+0;-0;0}°");
+            }
+            else
+            {
+                _sb.Append("\nКЛАВИАТУРА");
+            }
             return _sb.ToString();
         }
 
         private string ConsoleText()
         {
+            var rdm = ReactorDeliveryMission.Instance;
+            if (rdm != null)
+            {
+                _sb.Clear();
+                _sb.Append($"МИССИЯ: {rdm.MissionStatusText}\n");
+                _sb.Append($"ЯДРО: {rdm.CoreTemperature:0}°C   ");
+                _sb.Append(rdm.PurgeReady ? Colored("ОХЛАДИТЕЛЬ: ГОТОВ [C/BTN2]", warn) : $"ОХЛАЖДЕНИЕ: {rdm.PurgeCooldownLeft:0} с");
+                _sb.Append($"\nВРЕМЯ: {Fmt(rdm.ElapsedTime)}");
+                return _sb.ToString();
+            }
+
             var rc = RingCourse.Instance;
             if (rc == null) return "";
             _sb.Clear();

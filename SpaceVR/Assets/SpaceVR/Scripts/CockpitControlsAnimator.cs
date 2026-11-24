@@ -11,7 +11,14 @@ namespace SpaceVR
     {
         public ShipFlightController ship;
         public MozaShipInput wheelInput;
+        public ThrustMasterInput thrustmasterInput;
 
+        [Header("Штурвал Thrustmaster")]
+        [Tooltip("Угол наклона тангажа (вперед/назад), град")] public float stickPitchAngle = 18f;
+        [Tooltip("Угол наклона крена (влево/вправо), град")] public float stickRollAngle = 18f;
+        [Tooltip("Угол твиста рукоятки (рыскание), град")] public float stickYawAngle = 12f;
+
+        [Header("Настройки анимации")]
         [Tooltip("Угол руля при полном крене с клавиатуры, град")] public float keyboardWheelDegrees = 90f;
         [Tooltip("Ход педали, град")] public float pedalTravel = 18f;
         [Tooltip("Наклон рычага шифтера, град")] public float shifterTilt = 12f;
@@ -20,10 +27,11 @@ namespace SpaceVR
         [Tooltip("Ось руля в локальных осях CTRL_Wheel (заполняет сборщик сцены). Ноль — вычислить при старте.")]
         public Vector3 wheelNormalLocal;
 
-        private Transform _wheel, _shifter, _dial, _stick;
-        private Quaternion _wheelRot0, _shifterRot0, _dialRot0, _stickRot0;
+        private Transform _wheel, _shifter, _dial, _stick, _trigger;
+        private Quaternion _wheelRot0, _shifterRot0, _dialRot0, _stickRot0, _triggerRot0;
         private Vector3 _wheelAxisP, _shifterRightP, _shifterFwdP, _wheelNormalLocal;
-        private Vector3 _stickRightP, _stickFwdP;
+        private Vector3 _stickRightP, _stickFwdP, _stickUpP;
+        private float _stickPitchCur, _stickRollCur, _stickYawCur;
         private readonly List<(Transform t, Quaternion r0, Vector3 axisP, System.Func<float> value)> _pedals = new List<(Transform, Quaternion, Vector3, System.Func<float>)>();
         private readonly Dictionary<string, (Transform t, Vector3 p0)> _buttons = new Dictionary<string, (Transform, Vector3)>();
         private float _wheelAngle, _dialAngle;
@@ -36,6 +44,8 @@ namespace SpaceVR
         {
             if (ship == null) ship = GetComponentInParent<ShipFlightController>();
             if (wheelInput == null) wheelInput = GetComponentInParent<MozaShipInput>();
+            if (thrustmasterInput == null) thrustmasterInput = GetComponentInParent<ThrustMasterInput>();
+            if (thrustmasterInput == null) thrustmasterInput = FindAnyObjectByType<ThrustMasterInput>();
             if (ship == null) { enabled = false; return; }
             var root = ship.transform;
             var eye = FindDeep(root, "PILOT_EyePoint");
@@ -58,13 +68,16 @@ namespace SpaceVR
                 if (_dial != null) _dialRot0 = _dial.localRotation;
             }
 
-            // Трастмастер: наклоняется синхронно с рулём (как драйверы в Blender)
+            // Штурвал Thrustmaster: ориентация осей в пространстве родителя
             _stick = FindDeep(root, "CTRL_Thrustmaster");
             if (_stick != null)
             {
                 _stickRot0 = _stick.localRotation;
                 _stickRightP = _stick.parent.InverseTransformDirection(ship.RightWorld);
                 _stickFwdP = _stick.parent.InverseTransformDirection(ship.ForwardWorld);
+                _stickUpP = _stick.parent.InverseTransformDirection(ship.UpWorld);
+                _trigger = FindDeep(_stick, "TM_Trigger");
+                if (_trigger != null) _triggerRot0 = _trigger.localRotation;
             }
 
             var right = ship.RightWorld;
@@ -99,11 +112,56 @@ namespace SpaceVR
             _wheelAngle = wheelMode ? target : Mathf.Lerp(_wheelAngle, target, k);
             if (_wheel != null) _wheel.localRotation = Quaternion.AngleAxis(_wheelAngle, _wheelAxisP) * _wheelRot0;
 
-            // Трастмастер повторяет поворот руля: боковой наклон 0.8 и лёгкий продольный -0.25
+            // Штурвал Thrustmaster: двигается ТОЛЬКО при его использовании и строго по своим осям
             if (_stick != null)
             {
-                _stick.localRotation = Quaternion.AngleAxis(_wheelAngle * 0.8f, _stickRightP)
-                                     * Quaternion.AngleAxis(-_wheelAngle * 0.25f, _stickFwdP) * _stickRot0;
+                float targetStickPitch = 0f;
+                float targetStickRoll = 0f;
+                float targetStickYaw = 0f;
+                bool triggerPressed = false;
+
+                if (thrustmasterInput != null && thrustmasterInput.Active)
+                {
+                    // Проверяем использование: либо Thrustmaster выбран как активный девайс,
+                    // либо есть реальное отклонение стика / нажатие кнопок на нем
+                    bool beingUsed = (InputManager.GetCurrentDevice() == "THRUSTMASTER") ||
+                                     Mathf.Abs(thrustmasterInput.pitch) > 0.02f ||
+                                     Mathf.Abs(thrustmasterInput.roll) > 0.02f ||
+                                     Mathf.Abs(thrustmasterInput.yaw) > 0.02f ||
+                                     thrustmasterInput.Boost;
+
+                    if (beingUsed)
+                    {
+                        // Отклонение вперед (pitch > 0) -> нос вниз -> штурвал наклоняется вперед
+                        // Отклонение назад/на себя (pitch < 0) -> нос вверх -> штурвал наклоняется на пилота
+                        targetStickPitch = thrustmasterInput.pitch * stickPitchAngle;
+
+                        // Отклонение вправо (roll > 0) -> крен вправо -> штурвал наклоняется вправо
+                        // Отклонение влево (roll < 0) -> крен влево -> штурвал наклоняется влево
+                        targetStickRoll = -thrustmasterInput.roll * stickRollAngle;
+
+                        // Твист вправо (yaw > 0) -> разворот вправо -> ручка поворачивается вправо
+                        // Твист влево (yaw < 0) -> разворот влево -> ручка поворачивается влево
+                        targetStickYaw = thrustmasterInput.yaw * stickYawAngle;
+
+                        triggerPressed = thrustmasterInput.Boost;
+                    }
+                }
+
+                _stickPitchCur = Mathf.Lerp(_stickPitchCur, targetStickPitch, k);
+                _stickRollCur = Mathf.Lerp(_stickRollCur, targetStickRoll, k);
+                _stickYawCur = Mathf.Lerp(_stickYawCur, targetStickYaw, k);
+
+                _stick.localRotation = Quaternion.AngleAxis(_stickPitchCur, _stickRightP)
+                                     * Quaternion.AngleAxis(_stickRollCur, _stickFwdP)
+                                     * Quaternion.AngleAxis(_stickYawCur, _stickUpP)
+                                     * _stickRot0;
+
+                if (_trigger != null)
+                {
+                    float targetTrigger = triggerPressed ? 12f : 0f;
+                    _trigger.localRotation = Quaternion.AngleAxis(targetTrigger, _stickRightP) * _triggerRot0;
+                }
             }
 
             // Педали: верх площадки уходит вперёд

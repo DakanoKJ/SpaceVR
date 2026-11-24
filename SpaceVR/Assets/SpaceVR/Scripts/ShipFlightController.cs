@@ -77,7 +77,10 @@ namespace SpaceVR
         private Vector3 _prevVel;
         private bool _external;
         private float _extTime;
+        private Vector3 _startPos;
         private Quaternion _startRot;
+        private Vector3 _originShift;
+        private System.Action<Vector3> _onShift;
 
         private void Awake()
         {
@@ -106,6 +109,32 @@ namespace SpaceVR
             _up = Vector3.ProjectOnPlane(localUp, _fwd).normalized;
             _right = Vector3.Cross(_up, _fwd).normalized;
             _startRot = transform.rotation;
+            _startPos = transform.position;
+
+            _onShift = delta => _originShift += delta;
+            FloatingOrigin.Shifted += _onShift;
+        }
+
+        private void OnDestroy()
+        {
+            if (_onShift != null) FloatingOrigin.Shifted -= _onShift;
+        }
+
+        /// <summary>Полный сброс корабля в исходную точку старта с нулевой скоростью.</summary>
+        public void ResetToSpawn()
+        {
+            if (_rb != null)
+            {
+                _rb.linearVelocity = Vector3.zero;
+                _rb.angularVelocity = Vector3.zero;
+            }
+            var pos = _startPos + _originShift;
+            transform.SetPositionAndRotation(pos, _startRot);
+            if (_rb != null)
+            {
+                _rb.position = pos;
+                _rb.rotation = _startRot;
+            }
         }
 
         /// <summary>Выровнять корабль: горизонт как при старте, курс сохраняется, вращение гасится.</summary>
@@ -144,40 +173,68 @@ namespace SpaceVR
         private void Update()
         {
             if (_external && Time.unscaledTime - _extTime > 0.5f) _external = false;
-            if (_external || !keyboardAndGamepad) return;
+            if (!keyboardAndGamepad) return;
 
             float pitch = 0, yaw = 0, roll = 0, thr = 0, brk = 0, str = 0;
             bool boost = false;
+            bool kbActive = false;
+
             var kb = Keyboard.current;
             if (kb != null)
             {
-                boost = kb.leftShiftKey.isPressed;
-                if (kb.wKey.isPressed) thr = 1f;
-                if (kb.sKey.isPressed) brk = 1f;
-                if (kb.aKey.isPressed) roll -= 1f;
-                if (kb.dKey.isPressed) roll += 1f;
-                if (kb.upArrowKey.isPressed) pitch += 1f;   // как у самолёта: «от себя» — нос вниз
-                if (kb.downArrowKey.isPressed) pitch -= 1f;
-                if (kb.leftArrowKey.isPressed || kb.qKey.isPressed) yaw -= 1f;
-                if (kb.rightArrowKey.isPressed || kb.eKey.isPressed) yaw += 1f;
-                if (kb.zKey.isPressed) str -= 1f;
-                if (kb.cKey.isPressed) str += 1f;
+                if (kb.leftShiftKey.isPressed) { boost = true; kbActive = true; }
+                if (kb.wKey.isPressed) { thr = 1f; kbActive = true; }
+                if (kb.sKey.isPressed) { brk = 1f; kbActive = true; }
+                if (kb.aKey.isPressed) { roll -= 1f; kbActive = true; }
+                if (kb.dKey.isPressed) { roll += 1f; kbActive = true; }
+                if (kb.upArrowKey.isPressed) { pitch += 1f; kbActive = true; }   // нос вниз
+                if (kb.downArrowKey.isPressed) { pitch -= 1f; kbActive = true; } // нос вверх
+                if (kb.leftArrowKey.isPressed || kb.qKey.isPressed) { yaw -= 1f; kbActive = true; }
+                if (kb.rightArrowKey.isPressed || kb.eKey.isPressed) { yaw += 1f; kbActive = true; }
+                if (kb.zKey.isPressed) { str -= 1f; kbActive = true; }
+                if (kb.cKey.isPressed) { str += 1f; kbActive = true; }
             }
+
             var gp = Gamepad.current;
             if (gp != null)
             {
                 var l = gp.leftStick.ReadValue();
                 var r = gp.rightStick.ReadValue();
-                roll += l.x; pitch += l.y; yaw += r.x;
-                thr = Mathf.Max(thr, gp.rightTrigger.ReadValue());
-                brk = Mathf.Max(brk, gp.leftTrigger.ReadValue());
-                if (gp.leftShoulder.isPressed) str -= 1f;
-                if (gp.rightShoulder.isPressed) str += 1f;
-                boost |= gp.buttonSouth.isPressed;
+                if (l.sqrMagnitude > 0.01f || r.sqrMagnitude > 0.01f)
+                {
+                    roll += l.x; pitch += l.y; yaw += r.x;
+                    kbActive = true;
+                }
+                float gpThr = gp.rightTrigger.ReadValue();
+                float gpBrk = gp.leftTrigger.ReadValue();
+                if (gpThr > 0.05f) { thr = Mathf.Max(thr, gpThr); kbActive = true; }
+                if (gpBrk > 0.05f) { brk = Mathf.Max(brk, gpBrk); kbActive = true; }
+                if (gp.leftShoulder.isPressed) { str -= 1f; kbActive = true; }
+                if (gp.rightShoulder.isPressed) { str += 1f; kbActive = true; }
+                if (gp.buttonSouth.isPressed) { boost = true; kbActive = true; }
             }
-            Boost = boost;
-            Pitch = Mathf.Clamp(pitch, -1f, 1f); Yaw = Mathf.Clamp(yaw, -1f, 1f); Roll = Mathf.Clamp(roll, -1f, 1f);
-            Throttle = Mathf.Clamp01(thr); Brake = Mathf.Clamp01(brk); Strafe = Mathf.Clamp(str, -1f, 1f);
+
+            if (!_external)
+            {
+                Boost = boost;
+                Pitch = Mathf.Clamp(pitch, -1f, 1f);
+                Yaw = Mathf.Clamp(yaw, -1f, 1f);
+                Roll = Mathf.Clamp(roll, -1f, 1f);
+                Throttle = Mathf.Clamp01(thr);
+                Brake = Mathf.Clamp01(brk);
+                Strafe = Mathf.Clamp(str, -1f, 1f);
+            }
+            else if (kbActive)
+            {
+                // Клавиатура имеет приоритет при нажатии клавиш
+                if (Mathf.Abs(pitch) > 0.01f) Pitch = Mathf.Clamp(pitch, -1f, 1f);
+                if (Mathf.Abs(yaw) > 0.01f) Yaw = Mathf.Clamp(yaw, -1f, 1f);
+                if (Mathf.Abs(roll) > 0.01f) Roll = Mathf.Clamp(roll, -1f, 1f);
+                if (thr > 0.01f) Throttle = thr;
+                if (brk > 0.01f) Brake = brk;
+                if (Mathf.Abs(str) > 0.01f) Strafe = str;
+                if (boost) Boost = true;
+            }
         }
 
         private void FixedUpdate()

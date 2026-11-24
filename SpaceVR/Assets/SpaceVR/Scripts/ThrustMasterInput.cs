@@ -1,137 +1,307 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 
 namespace SpaceVR
 {
     /// <summary>
-    /// Руль Thrustmaster T.16000M/T.12800 → корабль.
-    /// Руль — крен и рыскание, газ/тормоз — педали акселератора/бруса, тангаж — ручка (stick).
-    /// Кнопки: F5 — форсаж, A/S/D/W — аналоговые кнопки на ободе руля.
-    /// Без руля ничего не делает — работает клавиатура. Поле simulate — проверка без руля.
-    /// Отдача руля не нужна: база Thrustmaster держит центрирование сама.
+    /// Контроллер ввода Thrustmaster (T.16000M, T.Flight HOTAS, рули Thrustmaster):
+    /// • Отклонение на себя: нос вверх (Pitch < 0)
+    /// • Отклонение вперед: нос вниз (Pitch > 0)
+    /// • Отклонение направо: крен направо (Roll > 0)
+    /// • Отклонение налево: крен налево (Roll < 0)
+    /// • Поворот руля (twist / ось рыскания / руль): разворот по горизонтали (Yaw)
+    /// • Курок (trigger): форсаж (Boost)
+    /// • Ползунок тяги / педали: газ (Throttle) и тормоз (Brake)
     /// </summary>
     [DefaultExecutionOrder(-50)]
     public class ThrustMasterInput : MonoBehaviour
     {
+        public static ThrustMasterInput Instance { get; private set; }
+
         public ShipFlightController ship;
 
-        [Header("Руль")]
-        [Tooltip("Поворот ручки (в градусах), дающий полный тангаж/рыскание. Для симуляции и HUD")]
-        public float stickDegreesForFull = 90f;
-        [Range(0f, 1f)] public float yawFromStick = 0.35f;   // Рыскание от ручки (часть от тангажа)
-        [Range(0f, 1f)] public float deadzone = 0.15f;       // Мёртвая зона для аналоговых кнопок
-        [Range(1f, 3f)] public float expo = 1.5f;            // Экспоненциальная нелинейность
+        [Header("Настройки осей (калибровка)")]
+        [Tooltip("Инвертировать тангаж (по умолчанию: вперед = вниз, на себя = вверх)")]
+        public bool invertPitch = false;
+        [Tooltip("Инвертировать крен (по умолчанию: направо = крен направо)")]
+        public bool invertRoll = false;
+        [Tooltip("Инвертировать рыскание (по умолчанию: поворот вправо = нос вправо)")]
+        public bool invertYaw = false;
+        [Tooltip("Мертвая зона осей ручки")]
+        [Range(0f, 0.25f)] public float deadzone = 0.04f;
+        [Tooltip("Экспоненциальная кривая для плавного прицеливания")]
+        [Range(1f, 3f)] public float expo = 1.4f;
 
-        [Header("Педали")]
-        [Tooltip("Множитель акселератора (0 — выжат до упора)")]
-        public float accelMul = 1f;
-        [Tooltip("Множитель педали бруса (0 — выжат до упора)")]
-        public float brakeMul = 1f;
+        [Header("Чувствительность осей (множители)")]
+        [Range(0.2f, 2f)] public float pitchSensitivity = 1.0f;
+        [Range(0.2f, 2f)] public float rollSensitivity = 1.0f;
+        [Range(0.2f, 2f)] public float yawSensitivity = 1.0f;
 
-        [Header("Тангаж от ручки")]
-        [Tooltip("Скорость нарастания тангажа от ручки, 1/с")]
-        public float pitchRamp = 3f;
-        public bool clutchPitchesUp = true;
+        [Header("Тяга и тормоз")]
+        [Tooltip("Инвертировать ползунок тяги (если тяга вперед уменьшает газ)")]
+        public bool invertThrottleSlider = false;
+        [Tooltip("Использовать ось газа по умолчанию 0.5 при отсутствии ползунка")]
+        public float fallbackThrottle = 0.5f;
 
-        [Header("Проверка без руля")]
-        public bool simulate;
-        [Range(-1f, 1f)] public float simSteering;
-        [Range(0f, 1f)] public float simThrottle, simBrake, simClutch;
-        [Range(0, 7)] public int simGear;
-        public List<string> simButtons = new List<string>();
+        [Header("Проверка без подключенного устройства")]
+        public bool simulate = false;
+        [Range(-1f, 1f)] public float simPitch;
+        [Range(-1f, 1f)] public float simRoll;
+        [Range(-1f, 1f)] public float simYaw;
+        [Range(0f, 1f)] public float simThrottle = 0.5f;
+        [Range(0f, 1f)] public float simBrake = 0f;
+        public bool simBoost;
+        public bool simPurge;
 
-        /// <summary>Руль (или симуляция) сейчас управляет кораблём.</summary>
+        // Публичные свойства для мониторинга, HUD и InputManager
+        public static bool IsConnected { get; private set; }
         public bool Active { get; private set; }
-        /// <summary>Положение ручки −1…1 (полный ход — из Pit House).</summary>
-        public float Steering { get; private set; }
-        /// <summary>Угол ручки от центра, град.</summary>
-        public float StickAngleDegrees { get; private set; }
+        public string DeviceName { get; private set; } = "Не обнаружен";
+
+        public float pitch { get; private set; }
+        public float yaw { get; private set; }
+        public float roll { get; private set; }
         public float ThrottlePedal { get; private set; }
         public float BrakePedal { get; private set; }
-        public float ClutchPedal { get; private set; }
-        /// <summary>Передача шифтера: 0 — нейтраль, 1–6, 7 — задняя.</summary>
-        public int Gear { get; private set; }
+        public bool Boost { get; private set; }
+        public bool CoolantPurgePressed { get; private set; }
+        public bool IsPressed(string name) => (name == "BTN_LeftShift" && Boost);
 
-        private readonly HashSet<string> _pressed = new HashSet<string>();
-        private readonly HashSet<string> _prevPressed = new HashSet<string>();
-        public bool IsPressed(string name) => _pressed.Contains(name);
-        // Совместимость с InputManager
-        public float pitch => Steering;
-        public float yaw => Steering * yawFromStick;
-        public float roll => Steering * yawFromStick;
-        public bool Boost => IsPressed("BTN_LeftShift");
-        private bool Down(string name) => _pressed.Contains(name) && !_prevPressed.Contains(name);
-        private float _pitch;
+        private InputDevice _targetDevice;
+        private AxisControl _twistControl;
+        private AxisControl _sliderControl;
+        private ButtonControl _triggerControl;
+        private ButtonControl _button2Control;
+        private ButtonControl _button3Control;
 
         private void Awake()
         {
+            Instance = this;
             if (ship == null) ship = GetComponentInParent<ShipFlightController>();
             if (ship == null) ship = FindAnyObjectByType<ShipFlightController>();
+            DetectDevice();
+            InputSystem.onDeviceChange += OnDeviceChange;
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+            InputSystem.onDeviceChange -= OnDeviceChange;
+        }
+
+        private void OnDeviceChange(InputDevice device, InputDeviceChange change)
+        {
+            if (change == InputDeviceChange.Added || change == InputDeviceChange.Reconnected || change == InputDeviceChange.Removed)
+            {
+                DetectDevice();
+            }
+        }
+
+        public void DetectDevice()
+        {
+            _targetDevice = null;
+            _twistControl = null;
+            _sliderControl = null;
+            _triggerControl = null;
+            _button2Control = null;
+            _button3Control = null;
+
+            // 1. Ищем устройство Thrustmaster среди подключенных
+            foreach (var dev in InputSystem.devices)
+            {
+                string desc = dev.description.product ?? dev.name;
+                if (!string.IsNullOrEmpty(desc))
+                {
+                    if (desc.IndexOf("Thrustmaster", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        desc.IndexOf("T.16000", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        desc.IndexOf("T.Flight", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        desc.IndexOf("TWCS", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        _targetDevice = dev;
+                        DeviceName = desc;
+                        break;
+                    }
+                }
+            }
+
+            // 2. Если устройство с именем Thrustmaster не найдено, проверяем другие джойстики,
+            // исключая VR контроллеры шлема
+            if (_targetDevice == null)
+            {
+                foreach (var dev in InputSystem.devices)
+                {
+                    string dname = dev.name;
+                    if (dev is Joystick && !(dname.Contains("XR") || dname.Contains("Oculus") || dname.Contains("OpenXR") || dname.Contains("Hand") || dname.Contains("Touch") || dname.Contains("Controller")))
+                    {
+                        _targetDevice = dev;
+                        DeviceName = dev.description.product ?? dev.name;
+                        break;
+                    }
+                }
+            }
+
+            if (_targetDevice != null)
+            {
+                IsConnected = true;
+                // Ищем ось вращения (Twist / Rudder / Z)
+                _twistControl = _targetDevice.GetChildControl<AxisControl>("twist")
+                             ?? _targetDevice.GetChildControl<AxisControl>("rudder")
+                             ?? _targetDevice.GetChildControl<AxisControl>("rz")
+                             ?? _targetDevice.GetChildControl<AxisControl>("z")
+                             ?? _targetDevice.GetChildControl<AxisControl>("rotation/z");
+
+                // Ищем ползунок тяги (Slider / Throttle)
+                _sliderControl = _targetDevice.GetChildControl<AxisControl>("slider")
+                              ?? _targetDevice.GetChildControl<AxisControl>("throttle")
+                              ?? _targetDevice.GetChildControl<AxisControl>("slider1");
+
+                // Ищем курок (Trigger)
+                _triggerControl = _targetDevice.GetChildControl<ButtonControl>("trigger")
+                               ?? _targetDevice.GetChildControl<ButtonControl>("button1")
+                               ?? _targetDevice.GetChildControl<ButtonControl>("fire");
+
+                // Ищем дополнительные кнопки (кнопка 2, 3)
+                _button2Control = _targetDevice.GetChildControl<ButtonControl>("button2");
+                _button3Control = _targetDevice.GetChildControl<ButtonControl>("button3");
+            }
+            else
+            {
+                IsConnected = false;
+            }
         }
 
         private void Update()
         {
-            _prevPressed.Clear();
-            foreach (var b in _pressed) _prevPressed.Add(b);
-            _pressed.Clear();
+            if (ship == null) ship = FindAnyObjectByType<ShipFlightController>();
 
-            bool device = ThrustMasterInput.IsConnected;
-            Active = simulate || device;
-            if (!Active || ship == null) return;
+            Active = simulate || IsConnected;
+            if (!Active) return;
 
-            if (device && !simulate)
+            float rawPitch = 0f;
+            float rawRoll = 0f;
+            float rawYaw = 0f;
+            float rawThrottle = fallbackThrottle;
+            float rawBrake = 0f;
+            bool rawBoost = false;
+            bool rawPurge = false;
+
+            if (_targetDevice != null)
             {
-                // Чтение через Unity Input System (если настроено) или DirectInput
-                // Для Thrustmaster T.16000M обычно используется пак Thrustmaster SDK
-                // или прямое чтение через Input.GetAxis/Input.GetAxisRaw
+                // --- Чтение через Input System ---
+                if (_targetDevice is Joystick js)
+                {
+                    // stick: x = влево/вправо, y = вперед/назад
+                    Vector2 stickVal = js.stick.ReadValue();
+                    rawRoll = stickVal.x;
+                    rawPitch = stickVal.y;
 
-                // Ручка (stick): x — рыскание/тангаж, y — тангаж (вверх/вниз)
-                var stick = new Vector2(
-                    Input.GetAxis("ThrustmasterWheelSteering"),  // Рыскание от поворота руля
-                    Input.GetAxis("ThrustmasterStickY")           // Тангаж от ручки
+                    if (_triggerControl != null) rawBoost = _triggerControl.isPressed;
+                    else if (js.trigger != null) rawBoost = js.trigger.isPressed;
+                }
+                else
+                {
+                    // Generic HID
+                    var xCtrl = _targetDevice.GetChildControl<AxisControl>("x");
+                    var yCtrl = _targetDevice.GetChildControl<AxisControl>("y");
+                    if (xCtrl != null) rawRoll = xCtrl.ReadValue();
+                    if (yCtrl != null) rawPitch = yCtrl.ReadValue();
+                    if (_triggerControl != null) rawBoost = _triggerControl.isPressed;
+                }
+
+                // Поворот руля / Twist (рыскание)
+                if (_twistControl != null)
+                {
+                    rawYaw = _twistControl.ReadValue();
+                }
+
+                // Ползунок тяги
+                if (_sliderControl != null)
+                {
+                    float sVal = _sliderControl.ReadValue(); // обычно от -1 до 1 или от 0 до 1
+                    // Приводим к 0..1
+                    if (sVal < -0.05f) sVal = (sVal + 1f) * 0.5f;
+                    if (invertThrottleSlider) sVal = 1f - sVal;
+                    rawThrottle = Mathf.Clamp01(sVal);
+                }
+
+                if (_button2Control != null) rawPurge |= _button2Control.wasPressedThisFrame;
+                if (_button3Control != null) rawPurge |= _button3Control.wasPressedThisFrame;
+            }
+
+            if (simulate)
+            {
+                rawPitch = simPitch;
+                rawRoll = simRoll;
+                rawYaw = simYaw;
+                rawThrottle = simThrottle;
+                rawBrake = simBrake;
+                rawBoost = simBoost;
+                rawPurge = simPurge;
+            }
+
+            // Клавиатура (New Input System)
+            bool kbActive = false;
+            if (Keyboard.current != null)
+            {
+                var kb = Keyboard.current;
+                if (kb.leftShiftKey.isPressed) { rawBoost = true; kbActive = true; }
+                if (kb.cKey.wasPressedThisFrame) { rawPurge = true; kbActive = true; }
+                if (kb.wKey.isPressed) { rawThrottle = 1f; kbActive = true; }
+                if (kb.sKey.isPressed) { rawBrake = 1f; kbActive = true; }
+                if (kb.aKey.isPressed) { rawRoll -= 1f; kbActive = true; }
+                if (kb.dKey.isPressed) { rawRoll += 1f; kbActive = true; }
+                if (kb.upArrowKey.isPressed) { rawPitch += 1f; kbActive = true; }   // нос вниз
+                if (kb.downArrowKey.isPressed) { rawPitch -= 1f; kbActive = true; } // нос вверх
+                if (kb.leftArrowKey.isPressed || kb.qKey.isPressed) { rawYaw -= 1f; kbActive = true; }
+                if (kb.rightArrowKey.isPressed || kb.eKey.isPressed) { rawYaw += 1f; kbActive = true; }
+            }
+
+            // --- Обработка мертвой зоны и кривой (Expo) ---
+            rawPitch = ApplyDeadzoneAndExpo(rawPitch);
+            rawRoll = ApplyDeadzoneAndExpo(rawRoll);
+            rawYaw = ApplyDeadzoneAndExpo(rawYaw);
+
+            // --- Направление осей согласно запросу: ---
+            // 1) Отклонение на себя -> корабль летит вверх (Pitch < 0)
+            //    Отклонение вперед -> корабль летит вниз (Pitch > 0)
+            pitch = (invertPitch ? -rawPitch : rawPitch) * pitchSensitivity;
+
+            // 2) Направо -> крен направо (Roll > 0)
+            //    Налево -> крен налево (Roll < 0)
+            roll = (invertRoll ? -rawRoll : rawRoll) * rollSensitivity;
+
+            // 3) Поворот руля (Twist/Rudder) -> разворот по горизонтали (Yaw)
+            yaw = (invertYaw ? -rawYaw : rawYaw) * yawSensitivity;
+
+            // 4) Курок -> форсаж
+            Boost = rawBoost;
+
+            ThrottlePedal = Mathf.Clamp01(rawThrottle);
+            BrakePedal = Mathf.Clamp01(rawBrake);
+            CoolantPurgePressed = rawPurge;
+
+            // Передаем в корабль: если реальный джойстик подключен или идет ввод с клавиатуры/симуляции
+            if (ship != null && (IsConnected || simulate || kbActive))
+            {
+                ship.Boost = Boost;
+                ship.SetExternalInput(
+                    Mathf.Clamp(pitch, -1f, 1f),
+                    Mathf.Clamp(yaw, -1f, 1f),
+                    Mathf.Clamp(roll, -1f, 1f),
+                    ThrottlePedal,
+                    BrakePedal
                 );
-
-                Steering = stick.y;                               // Используем Y ручки для тангажа
-                StickAngleDegrees = stick.y * stickDegreesForFull;
-
-                // Педали акселератора и бруса (аналоговые)
-                float rawAccel = Input.GetAxis("ThrustmasterGas");
-                float rawBrake = Input.GetAxis("ThrustmasterBrake");
-                ThrottlePedal = Mathf.Clamp01(rawAccel * accelMul);
-                BrakePedal = Mathf.Clamp01(-rawBrake * brakeMul);
-
-                // Кнопки обода руля (если поддерживаются)
-                Add("BTN_Accelerator", Input.GetButton("ThrustmasterButtonA"));
-                Add("BTN_Decelerator", Input.GetButton("ThrustmasterButtonD"));
-                Add("BTN_LeftShift", Input.GetButtonDown("ThrustmasterBoost"));
-
-                // Шифтер (если подключен)
-                int gear = Mathf.RoundToInt(Input.GetAxisRaw("ThrustmasterGear"));   // Обычно 0–6, -1 — задняя
-                Gear = gear == -1 ? 7 : Mathf.Clamp(gear, 0, 6);
-
-                // Клавиатура форсажа
-                Add("BTN_LeftShift", Input.GetKey(KeyCode.LeftShift));
             }
-            else
-            {
-                Steering = simSteering; ThrottlePedal = simThrottle; BrakePedal = simBrake; ClutchPedal = simClutch; Gear = simGear;
-                StickAngleDegrees = simSteering * stickDegreesForFull;
-                foreach (var b in simButtons) _pressed.Add(b);
-            }
-
-            // Тангаж: правая часть ручки — нос вверх (Pitch < 0)
-            float pitchTarget = 0f;
-            if (IsPressed("BTN_LeftShift") || Input.GetAxis("ThrustmasterStickY") > 0.5f) pitchTarget -= 1f;
-            if (Input.GetAxis("ThrustmasterStickY") < -0.5f) pitchTarget += 1f;
-            _pitch = Mathf.MoveTowards(_pitch, Mathf.Clamp(pitchTarget, -1f, 1f), pitchRamp * Time.deltaTime);
-            float pitch = _pitch - (clutchPitchesUp ? ClutchPedal : 0f);
-
-            ship.Boost = IsPressed("BTN_LeftShift") || Input.GetKey(KeyCode.LeftShift);
-            ship.SetExternalInput(Mathf.Clamp(pitch, -1f, 1f), yawFromStick * pitch, yawFromStick * pitch, ThrottlePedal, BrakePedal);
         }
 
-        private void Add(string name, bool on) { if (on) _pressed.Add(name); }
-
-        public static bool IsConnected => false; // Реализуется через Thrustmaster SDK или Input System
+        private float ApplyDeadzoneAndExpo(float val)
+        {
+            float abs = Mathf.Abs(val);
+            if (abs < deadzone) return 0f;
+            float normalized = (abs - deadzone) / (1f - deadzone);
+            return Mathf.Sign(val) * Mathf.Pow(normalized, expo);
+        }
     }
 }

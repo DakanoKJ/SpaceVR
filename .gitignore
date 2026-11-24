@@ -38,6 +38,12 @@ crashlytics-build.properties
 # --- Blender ---
 *.blend1
 *.blend2
+*.blend1.meta
+*.blend2.meta
+
+# --- Python ---
+__pycache__/
+*.pyc
 
 # --- ОС ---
 .DS_Store

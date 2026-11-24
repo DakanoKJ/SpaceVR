@@ -45,9 +45,9 @@ namespace SpaceVR
         private void Awake()
         {
             // Автоматический поиск компонентов
-            if (mozaInput == null) mozaInput = FindObjectOfType<MozaShipInput>();
-            if (thrustmasterInput == null) thrustmasterInput = FindObjectOfType<ThrustMasterInput>();
-            if (_ship == null) _ship = FindObjectOfType<ShipFlightController>();
+            if (mozaInput == null) mozaInput = FindAnyObjectByType<MozaShipInput>();
+            if (thrustmasterInput == null) thrustmasterInput = FindAnyObjectByType<ThrustMasterInput>();
+            if (_ship == null) _ship = FindAnyObjectByType<ShipFlightController>();
         }
 
         private void Update()
@@ -60,18 +60,38 @@ namespace SpaceVR
             float throttle = 0f, brake = 0f;
             bool boost = false;
 
+            var kb = Keyboard.current;
+
             // --- Определение приоритетного устройства ---
-            if (enableSlew)
+            if (enableSlew && kb != null)
             {
                 ActiveDevice = "SLEW";
-                pitch = Input.GetAxis("Vertical");
-                yaw = Input.GetAxis("Horizontal");
-                roll = Input.GetAxis("Roll");
-                throttle = Input.GetAxis("Throttle");
-                brake = Input.GetAxis("Brake");
-                boost = Input.GetKey(KeyCode.LeftShift);
+                if (kb.upArrowKey.isPressed) pitch += 1f;
+                if (kb.downArrowKey.isPressed) pitch -= 1f;
+                if (kb.aKey.isPressed) roll -= 1f;
+                if (kb.dKey.isPressed) roll += 1f;
+                if (kb.leftArrowKey.isPressed || kb.qKey.isPressed) yaw -= 1f;
+                if (kb.rightArrowKey.isPressed || kb.eKey.isPressed) yaw += 1f;
+                throttle = kb.wKey.isPressed ? 1f : 0f;
+                brake = kb.sKey.isPressed ? 1f : 0f;
+                boost = kb.leftShiftKey.isPressed;
             }
-            else if (useMoza && mozaInput != null)
+            else if (useThrustmaster && thrustmasterInput != null && thrustmasterInput.Active)
+            {
+                ActiveDevice = "THRUSTMASTER";
+                pitch = thrustmasterInput.pitch;
+                yaw = thrustmasterInput.yaw;
+                roll = thrustmasterInput.roll;
+                throttle = thrustmasterInput.ThrottlePedal;
+                brake = thrustmasterInput.BrakePedal;
+                boost = thrustmasterInput.Boost;
+
+                // Кнопки Thrustmaster
+                Add("BTN_Accelerator", thrustmasterInput.IsPressed("BTN_Accelerator"));
+                Add("BTN_Decelerator", thrustmasterInput.IsPressed("BTN_Decelerator"));
+                Add("BTN_LeftShift", thrustmasterInput.IsPressed("BTN_LeftShift"));
+            }
+            else if (useMoza && mozaInput != null && mozaInput.Active)
             {
                 ActiveDevice = "MOZA";
                 pitch = mozaInput.pitch;
@@ -93,7 +113,7 @@ namespace SpaceVR
                 Add("BTN_Options", mozaInput.IsPressed("BTN_Options"));
                 Add("BTN_Home", mozaInput.IsPressed("BTN_Home"));
             }
-            else if (useThrustmaster && thrustmasterInput != null)
+            else if (thrustmasterInput != null && thrustmasterInput.Active)
             {
                 ActiveDevice = "THRUSTMASTER";
                 pitch = thrustmasterInput.pitch;
@@ -108,23 +128,24 @@ namespace SpaceVR
                 Add("BTN_Decelerator", thrustmasterInput.IsPressed("BTN_Decelerator"));
                 Add("BTN_LeftShift", thrustmasterInput.IsPressed("BTN_LeftShift"));
             }
-            else if (Keyboard.current != null)
+            else if (kb != null)
             {
                 ActiveDevice = "KEYBOARD";
-                boost = Keyboard.current.leftShiftKey.isPressed;
-                if (Keyboard.current.wKey.isPressed) pitch += 1f;
-                if (Keyboard.current.sKey.isPressed) pitch -= 1f;
-                if (Keyboard.current.aKey.isPressed) yaw -= 1f;
-                if (Keyboard.current.dKey.isPressed) yaw += 1f;
-                if (Keyboard.current.qKey.isPressed || Keyboard.current.leftArrowKey.isPressed) roll -= 1f;
-                if (Keyboard.current.eKey.isPressed || Keyboard.current.rightArrowKey.isPressed) roll += 1f;
-                throttle = Keyboard.current.wKey.isPressed ? 1f : 0f;
-                brake = Keyboard.current.sKey.isPressed ? 1f : 0f;
+                boost = kb.leftShiftKey.isPressed;
+                if (kb.upArrowKey.isPressed) pitch += 1f;
+                if (kb.downArrowKey.isPressed) pitch -= 1f;
+                if (kb.leftArrowKey.isPressed || kb.qKey.isPressed) yaw -= 1f;
+                if (kb.rightArrowKey.isPressed || kb.eKey.isPressed) yaw += 1f;
+                if (kb.aKey.isPressed) roll -= 1f;
+                if (kb.dKey.isPressed) roll += 1f;
+                throttle = kb.wKey.isPressed ? 1f : 0f;
+                brake = kb.sKey.isPressed ? 1f : 0f;
 
-                Add("W", Keyboard.current.wKey.isPressed);
-                Add("S", Keyboard.current.sKey.isPressed);
-                Add("A", Keyboard.current.aKey.isPressed);
-                Add("D", Keyboard.current.dKey.isPressed);
+                Add("W", throttle > 0f);
+                Add("S", brake > 0f);
+                Add("A", roll < 0f);
+                Add("D", roll > 0f);
+                Add("BTN_LeftShift", boost);
             }
 
             // --- Объединение педалей от двух устройств ---
@@ -156,6 +177,6 @@ namespace SpaceVR
             void OnBoost() { /* Можно передавать события форсажа в UI */ }
         }
 
-        public static string GetCurrentDevice() => FindObjectOfType<InputManager>()?.ActiveDevice ?? "KEYBOARD";
+        public static string GetCurrentDevice() => FindAnyObjectByType<InputManager>()?.ActiveDevice ?? "KEYBOARD";
     }
 }

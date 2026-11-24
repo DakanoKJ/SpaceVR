@@ -117,9 +117,15 @@ namespace SpaceVR.EditorTools
             var dust = dustGo.AddComponent<SpaceVR.SpaceDust>();
             dust.follow = cam.transform;
 
-            // --- Руль MOZA, органы управления, урон, звук, экраны ---
+            // --- Руль MOZA, Thrustmaster, органы управления, урон, звук, экраны ---
             var wheelInput = shipRoot.gameObject.AddComponent<SpaceVR.MozaShipInput>();
             wheelInput.ship = ctrl;
+            var thrustInput = shipRoot.gameObject.AddComponent<SpaceVR.ThrustMasterInput>();
+            thrustInput.ship = ctrl;
+            var inputMgr = shipRoot.gameObject.AddComponent<SpaceVR.InputManager>();
+            inputMgr.mozaInput = wheelInput;
+            inputMgr.thrustmasterInput = thrustInput;
+
             var anim = shipRoot.gameObject.AddComponent<SpaceVR.CockpitControlsAnimator>();
             anim.ship = ctrl;
             anim.wheelInput = wheelInput;
@@ -133,12 +139,17 @@ namespace SpaceVR.EditorTools
             var hud = shipRoot.gameObject.AddComponent<SpaceVR.CockpitHUD>();
             hud.ship = ctrl;
             hud.Build(shipRoot);
+            var menu = shipRoot.gameObject.AddComponent<SpaceVR.GameMenuManager>();
+            menu.ship = ctrl;
 
-            // --- Платформа и трасса ---
+            // --- Платформа, трасса и миссия доставки реактора на станцию ---
             var cue = sys.AddComponent<SpaceVR.PlatformMotionCue>();
             cue.ship = ctrl;
+            var reactorMission = sys.AddComponent<SpaceVR.ReactorDeliveryMission>();
+            reactorMission.ship = ctrl;
             var course = sys.AddComponent<SpaceVR.RingCourse>();
             course.ship = ctrl;
+            course.enabled = false; // По умолчанию активна новая миссия доставки реактора
 
             // --- Сохранение ---
             EditorSceneManager.SaveScene(scene, ScenePath);
