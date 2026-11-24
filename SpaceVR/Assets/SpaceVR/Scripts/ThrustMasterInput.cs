@@ -146,30 +146,44 @@ namespace SpaceVR
             {
                 IsConnected = true;
                 // Ищем ось вращения (Twist / Rudder / Z)
-                _twistControl = _targetDevice.GetChildControl<AxisControl>("twist")
-                             ?? _targetDevice.GetChildControl<AxisControl>("rudder")
-                             ?? _targetDevice.GetChildControl<AxisControl>("rz")
-                             ?? _targetDevice.GetChildControl<AxisControl>("z")
-                             ?? _targetDevice.GetChildControl<AxisControl>("rotation/z");
+                _twistControl = FindControl<AxisControl>(_targetDevice, "twist", "rudder", "rz", "z", "rotation/z");
 
                 // Ищем ползунок тяги (Slider / Throttle)
-                _sliderControl = _targetDevice.GetChildControl<AxisControl>("slider")
-                              ?? _targetDevice.GetChildControl<AxisControl>("throttle")
-                              ?? _targetDevice.GetChildControl<AxisControl>("slider1");
+                _sliderControl = FindControl<AxisControl>(_targetDevice, "slider", "throttle", "slider1");
 
                 // Ищем курок (Trigger)
-                _triggerControl = _targetDevice.GetChildControl<ButtonControl>("trigger")
-                               ?? _targetDevice.GetChildControl<ButtonControl>("button1")
-                               ?? _targetDevice.GetChildControl<ButtonControl>("fire");
+                _triggerControl = FindControl<ButtonControl>(_targetDevice, "trigger", "button1", "fire");
 
                 // Ищем дополнительные кнопки (кнопка 2, 3)
-                _button2Control = _targetDevice.GetChildControl<ButtonControl>("button2");
-                _button3Control = _targetDevice.GetChildControl<ButtonControl>("button3");
+                _button2Control = FindControl<ButtonControl>(_targetDevice, "button2");
+                _button3Control = FindControl<ButtonControl>(_targetDevice, "button3");
             }
             else
             {
                 IsConnected = false;
             }
+        }
+
+        private static T FindControl<T>(InputDevice dev, params string[] paths) where T : InputControl
+        {
+            if (dev == null) return null;
+            foreach (var p in paths)
+            {
+                if (string.IsNullOrEmpty(p)) continue;
+                try
+                {
+                    var c = dev.TryGetChildControl<T>(p);
+                    if (c != null) return c;
+                }
+                catch { }
+
+                try
+                {
+                    if (dev[p] is T typed) return typed;
+                }
+                catch { }
+            }
+            return null;
         }
 
         private void Update()
@@ -203,8 +217,8 @@ namespace SpaceVR
                 else
                 {
                     // Generic HID
-                    var xCtrl = _targetDevice.GetChildControl<AxisControl>("x");
-                    var yCtrl = _targetDevice.GetChildControl<AxisControl>("y");
+                    var xCtrl = FindControl<AxisControl>(_targetDevice, "x");
+                    var yCtrl = FindControl<AxisControl>(_targetDevice, "y");
                     if (xCtrl != null) rawRoll = xCtrl.ReadValue();
                     if (yCtrl != null) rawPitch = yCtrl.ReadValue();
                     if (_triggerControl != null) rawBoost = _triggerControl.isPressed;
