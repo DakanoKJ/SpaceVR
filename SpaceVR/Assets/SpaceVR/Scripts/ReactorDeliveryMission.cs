@@ -405,17 +405,17 @@ namespace SpaceVR
             // 1. СТРОГО ЗАПРЕЩАЕМ ЗАХВАТ ЕСЛИ КОРАБЛЬ ПОЗАДИ СТАНЦИИ ИЛИ ПРОЛЕТЕЛ МИМО (Z >= 0)
             if (localPos.z >= 0f) return;
 
-            // 2. Захват луча ТОЛЬКО перед воротами станции со стороны подлета (от -135м до -4м)
-            bool inApproachCorridor = localPos.z >= -135f && localPos.z <= -4f &&
-                                     Mathf.Abs(localPos.x) < 42f &&
-                                     localPos.y > -22f && localPos.y < 30f;
+            // 2. Зона захвата луча строго у самого шлюза (коридор входных колец: от -95м до -15м)
+            bool inApproachCorridor = localPos.z >= -95f && localPos.z <= -15f &&
+                                     Mathf.Abs(localPos.x) < 30f &&
+                                     Mathf.Abs(localPos.y) < 26f;
 
-            // 3. Только если корабль летит навстречу входу (вектор скорости направлен в створ)
+            // 3. Корабль направлен в шлюз или движется в его сторону
             Vector3 vel = _shipRb != null ? _shipRb.linearVelocity : ship.ForwardWorld * ship.Speed;
-            bool flyingTowards = vel.sqrMagnitude > 0.5f &&
-                                 Vector3.Dot(vel.normalized, _hangarEntrance.forward) > 0.15f;
+            bool movingIn = vel.sqrMagnitude > 0.25f && Vector3.Dot(vel.normalized, _hangarEntrance.forward) > 0.05f;
+            bool facingIn = Vector3.Dot(ship.ForwardWorld, _hangarEntrance.forward) > 0.25f;
 
-            if (inApproachCorridor && flyingTowards)
+            if (inApproachCorridor && (movingIn || facingIn))
             {
                 StartDockingSequence();
             }
@@ -894,17 +894,17 @@ namespace SpaceVR
                 pMat.renderQueue = 3000;
             }
 
-            // 1. Поток частиц втягивающего луча (летят строго по оси +Z от дальнего края коридора через кольца внутрь ангара)
+            // 1. Поток частиц втягивающего луча (строго в зоне шлюза от -95м до 0м)
             var tractorGo = new GameObject("TractorBeam_Particles");
             tractorGo.transform.SetParent(entrance, false);
-            tractorGo.transform.localPosition = new Vector3(0f, 0f, -125f);
+            tractorGo.transform.localPosition = new Vector3(0f, 0f, -95f);
             tractorGo.transform.localRotation = Quaternion.identity;
 
             var ps = tractorGo.AddComponent<ParticleSystem>();
             var main = ps.main;
             main.simulationSpace = ParticleSystemSimulationSpace.Local;
-            main.startLifetime = 2.8f;
-            main.startSpeed = 48f;
+            main.startLifetime = 2.6f;
+            main.startSpeed = 36f;
             main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 1.3f);
             main.startColor = new Color(0.22f, 0.92f, 1.0f, 0.55f);
             main.maxParticles = 240;
