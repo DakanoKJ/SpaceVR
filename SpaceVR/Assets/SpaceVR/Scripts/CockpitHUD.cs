@@ -92,6 +92,9 @@ namespace SpaceVR
             if (ship.GetComponent<HolographicCourseHUD>() == null)
                 ship.gameObject.AddComponent<HolographicCourseHUD>();
 
+            if (ship.GetComponent<CockpitEffects>() == null)
+                ship.gameObject.AddComponent<CockpitEffects>();
+
             if (FindAnyObjectByType<DistantPlanet>() == null)
             {
                 var pGo = new GameObject("DistantPlanet");
