@@ -67,6 +67,7 @@ namespace SpaceVR
         private Transform _rotatingRing;
         private readonly List<Renderer> _guidanceRenderers = new List<Renderer>();
         private readonly List<Light> _strobeLights = new List<Light>();
+        private readonly List<Collider> _stationColliders = new List<Collider>();
 
         // Голографический 3D-маркер станции в пространстве
         private GameObject _waypointGo;
@@ -196,6 +197,7 @@ namespace SpaceVR
                 _dockingComplete = false;
                 _dockProgress = 0f;
                 _maxRecordedSpeed = 0f;
+                foreach (var c in _stationColliders) if (c != null) c.enabled = true;
                 MissionStatusText = "ДОСТАВКА РЕАКТОРА НА СТАНЦИЮ";
 
                 if (ship != null)
@@ -385,6 +387,7 @@ namespace SpaceVR
             ReactorStability = Mathf.Min(100f, ReactorStability + purgeRestoreAmount);
             CoreTemperature = Mathf.Max(120f, CoreTemperature - 220f);
             if (EngineAudio.Instance != null) EngineAudio.Instance.PlayCoolantPurge();
+            if (CockpitEffects.Instance != null) CockpitEffects.Instance.PlayCoolantMist();
             if (_malfunctions != null && _malfunctions.Active != ShipMalfunctions.Fault.None)
             {
                 _malfunctions.StartReboot();
@@ -428,6 +431,7 @@ namespace SpaceVR
             MissionStatusText = "СИЛОВОЙ ЗАХВАТ: ПОСАДКА НА ЭКЗО-ПЛАНЕТУ";
             if (EngineAudio.Instance != null) EngineAudio.Instance.PlayTractorHum();
             if (PlatformMotionCue.Instance != null) PlatformMotionCue.Instance.AddImpulse(-2.5f, 0f);
+            foreach (var c in _stationColliders) if (c != null) c.enabled = false;
 
             if (ship != null)
             {
@@ -641,10 +645,25 @@ namespace SpaceVR
                 model.transform.localPosition = Vector3.zero;
                 model.transform.localRotation = Quaternion.identity;
 
-                // Очищаем коллизии внутри модели для беспрепятственного влета
+                // Настройка коллизий станции: внешняя оболочка осязаема, а портал и внутренняя палуба открыты для влёта
+                _stationColliders.Clear();
                 foreach (var col in model.GetComponentsInChildren<Collider>(true))
                 {
                     StripCollider(col.gameObject);
+                }
+                foreach (var mf in model.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    string mn = mf.gameObject.name;
+                    if (mn == "Anomaly_Body" || mn == "Anomaly_Plates" || mn == "Anomaly_Rear" || mn == "Anomaly_Belt")
+                    {
+                        if (mf.sharedMesh != null)
+                        {
+                            var mc = mf.gameObject.AddComponent<MeshCollider>();
+                            mc.sharedMesh = mf.sharedMesh;
+                            mc.convex = false;
+                            _stationColliders.Add(mc);
+                        }
+                    }
                 }
 
                 // Привязка вращающегося экваториального пояса
@@ -674,6 +693,9 @@ namespace SpaceVR
 
             // Голографические навигационные световые ворота перед входом (четко показывают створ влета!)
             BuildApproachGateGuides(portalGo.transform);
+
+            // Поток частиц втягивающего луча и факелы двигателей станции
+            BuildStationParticles(portalGo.transform);
 
             // Голографический 3D-маркер над Аномалией
             BuildHolographicWaypoint(portalGo.transform);
@@ -839,6 +861,86 @@ namespace SpaceVR
                 if (Application.isPlaying) Destroy(col);
                 else DestroyImmediate(col);
             }
+        }
+
+        private void BuildStationParticles(Transform entrance)
+        {
+            var sh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Particles/Standard Unlit");
+            Material pMat = null;
+            if (sh != null)
+            {
+                var tex = new Texture2D(32, 32, TextureFormat.RGBA32, false);
+                var pix = new Color[32 * 32];
+                for (int y = 0; y < 32; y++)
+                {
+                    for (int x = 0; x < 32; x++)
+                    {
+                        float dx = (x - 15.5f) / 15.5f;
+                        float dy = (y - 15.5f) / 15.5f;
+                        float a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+                        pix[y * 32 + x] = new Color(1f, 1f, 1f, a * a * a);
+                    }
+                }
+                tex.SetPixels(pix); tex.Apply();
+
+                pMat = new Material(sh);
+                pMat.mainTexture = tex; pMat.SetTexture("_BaseMap", tex);
+                pMat.SetFloat("_Surface", 1f); pMat.SetFloat("_Blend", 2f);
+                pMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                pMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
+                pMat.SetInt("_ZWrite", 0);
+                pMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                pMat.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+                pMat.renderQueue = 3000;
+            }
+
+            // 1. Поток частиц втягивающего луча (летят от входных колец внутрь ангара)
+            var tractorGo = new GameObject("TractorBeam_Particles");
+            tractorGo.transform.SetParent(entrance, false);
+            tractorGo.transform.localPosition = new Vector3(0f, 0f, -72f);
+            tractorGo.transform.localRotation = Quaternion.identity;
+
+            var ps = tractorGo.AddComponent<ParticleSystem>();
+            var main = ps.main;
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            main.startLifetime = 2.6f;
+            main.startSpeed = 38f;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 1.3f);
+            main.startColor = new Color(0.22f, 0.92f, 1.0f, 0.55f);
+            main.maxParticles = 240;
+
+            var em = ps.emission;
+            em.rateOverTime = 75f;
+
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Circle;
+            shape.radius = 22f;
+
+            var psr = tractorGo.GetComponent<ParticleSystemRenderer>();
+            psr.renderMode = ParticleSystemRenderMode.Stretch;
+            psr.velocityScale = 0.08f;
+            psr.lengthScale = 2.5f;
+            if (pMat != null) psr.sharedMaterial = pMat;
+
+            // 2. Ионные факелы двигателей станции (снизу/сзади сферы)
+            var engGo = new GameObject("Anomaly_Engine_Plumes");
+            engGo.transform.SetParent(entrance, false);
+            engGo.transform.localPosition = new Vector3(0f, -95f, 45f);
+            engGo.transform.localRotation = Quaternion.Euler(70f, 0f, 0f);
+
+            var eps = engGo.AddComponent<ParticleSystem>();
+            var emain = eps.main;
+            emain.simulationSpace = ParticleSystemSimulationSpace.Local;
+            emain.startLifetime = 1.4f;
+            emain.startSpeed = 42f;
+            emain.startSize = new ParticleSystem.MinMaxCurve(3.5f, 7.5f);
+            emain.startColor = new Color(1.0f, 0.52f, 0.14f, 0.45f);
+            emain.maxParticles = 120;
+
+            var eem = eps.emission; eem.rateOverTime = 50f;
+            var esh = eps.shape; esh.shapeType = ParticleSystemShapeType.Cone; esh.angle = 14f; esh.radius = 14f;
+            var epsr = engGo.GetComponent<ParticleSystemRenderer>();
+            if (pMat != null) epsr.sharedMaterial = pMat;
         }
 
         private void ClearAsteroids(Vector3 center, float radius)
