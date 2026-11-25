@@ -10,9 +10,10 @@ namespace SpaceVR
     /// — Thrustmaster T.16000M/T.12800 (альтернатива или дополнение)
     /// — Клавиатура/геймпад (для тестов)
     /// </summary>
-    [DefaultExecutionOrder(-100)]
+    [DefaultExecutionOrder(-10)]
     public class InputManager : MonoBehaviour
     {
+        public static InputManager Instance { get; private set; }
         [Header("Приоритет устройств")]
         [Tooltip("1 = MOZA руль, 2 = Thrustmaster, 3 = Клавиатура/геймпад")]
         public int primaryDevicePriority = 1;
@@ -44,10 +45,16 @@ namespace SpaceVR
 
         private void Awake()
         {
+            Instance = this;
             // Автоматический поиск компонентов
             if (mozaInput == null) mozaInput = FindAnyObjectByType<MozaShipInput>();
             if (thrustmasterInput == null) thrustmasterInput = FindAnyObjectByType<ThrustMasterInput>();
             if (_ship == null) _ship = FindAnyObjectByType<ShipFlightController>();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
         }
 
         private void Update()
@@ -61,6 +68,17 @@ namespace SpaceVR
             bool boost = false;
 
             var kb = Keyboard.current;
+            bool kbActive = kb != null && (
+                kb.wKey.isPressed || kb.sKey.isPressed ||
+                kb.aKey.isPressed || kb.dKey.isPressed ||
+                kb.qKey.isPressed || kb.eKey.isPressed ||
+                kb.upArrowKey.isPressed || kb.downArrowKey.isPressed ||
+                kb.leftArrowKey.isPressed || kb.rightArrowKey.isPressed ||
+                kb.leftShiftKey.isPressed
+            );
+
+            bool tmReady = thrustmasterInput != null && thrustmasterInput.Active;
+            bool mozaReady = mozaInput != null && mozaInput.Active;
 
             // --- Определение приоритетного устройства ---
             if (enableSlew && kb != null)
@@ -76,80 +94,87 @@ namespace SpaceVR
                 brake = kb.sKey.isPressed ? 1f : 0f;
                 boost = kb.leftShiftKey.isPressed;
             }
-            else if (useThrustmaster && thrustmasterInput != null && thrustmasterInput.Active)
+            else
             {
-                ActiveDevice = "THRUSTMASTER";
-                pitch = thrustmasterInput.pitch;
-                yaw = thrustmasterInput.yaw;
-                roll = thrustmasterInput.roll;
-                throttle = thrustmasterInput.ThrottlePedal;
-                brake = thrustmasterInput.BrakePedal;
-                boost = thrustmasterInput.Boost;
+                // Автоматическое переключение на устройство, которым реально управляют сейчас
+                if (tmReady && thrustmasterInput.HasInput)
+                    ActiveDevice = "THRUSTMASTER";
+                else if (mozaReady && mozaInput.HasInput)
+                    ActiveDevice = "MOZA";
+                else if (kbActive)
+                    ActiveDevice = "KEYBOARD";
+                else
+                {
+                    // Если ничего не нажато — оставляем текущее подключенное или выбираем по приоритету
+                    bool currentStillConnected =
+                        (ActiveDevice == "THRUSTMASTER" && tmReady) ||
+                        (ActiveDevice == "MOZA" && mozaReady);
 
-                // Кнопки Thrustmaster
-                Add("BTN_Accelerator", thrustmasterInput.IsPressed("BTN_Accelerator"));
-                Add("BTN_Decelerator", thrustmasterInput.IsPressed("BTN_Decelerator"));
-                Add("BTN_LeftShift", thrustmasterInput.IsPressed("BTN_LeftShift"));
-            }
-            else if (useMoza && mozaInput != null && mozaInput.Active)
-            {
-                ActiveDevice = "MOZA";
-                pitch = mozaInput.pitch;
-                yaw = mozaInput.yaw;
-                roll = mozaInput.roll;
-                throttle = mozaInput.ThrottlePedal;
-                brake = mozaInput.BrakePedal;
-                boost = mozaInput.Boost;
+                    if (!currentStillConnected)
+                    {
+                        if (useThrustmaster && tmReady) ActiveDevice = "THRUSTMASTER";
+                        else if (useMoza && mozaReady) ActiveDevice = "MOZA";
+                        else if (tmReady) ActiveDevice = "THRUSTMASTER";
+                        else ActiveDevice = "KEYBOARD";
+                    }
+                }
 
-                // Кнопки MOZA
-                Add("BTN_South", mozaInput.IsPressed("BTN_South"));
-                Add("BTN_North", mozaInput.IsPressed("BTN_North"));
-                Add("BTN_East", mozaInput.IsPressed("BTN_East"));
-                Add("BTN_West", mozaInput.IsPressed("BTN_West"));
-                Add("BTN_LeftShift", mozaInput.IsPressed("BTN_LeftShift"));
-                Add("BTN_RightShift", mozaInput.IsPressed("BTN_RightShift"));
-                Add("BTN_Return", mozaInput.IsPressed("BTN_Return"));
-                Add("BTN_Share", mozaInput.IsPressed("BTN_Share"));
-                Add("BTN_Options", mozaInput.IsPressed("BTN_Options"));
-                Add("BTN_Home", mozaInput.IsPressed("BTN_Home"));
-            }
-            else if (thrustmasterInput != null && thrustmasterInput.Active)
-            {
-                ActiveDevice = "THRUSTMASTER";
-                pitch = thrustmasterInput.pitch;
-                yaw = thrustmasterInput.yaw;
-                roll = thrustmasterInput.roll;
-                throttle = thrustmasterInput.ThrottlePedal;
-                brake = thrustmasterInput.BrakePedal;
-                boost = thrustmasterInput.Boost;
+                if (ActiveDevice == "THRUSTMASTER" && tmReady)
+                {
+                    pitch = thrustmasterInput.pitch;
+                    yaw = thrustmasterInput.yaw;
+                    roll = thrustmasterInput.roll;
+                    throttle = thrustmasterInput.ThrottlePedal;
+                    brake = thrustmasterInput.BrakePedal;
+                    boost = thrustmasterInput.Boost;
 
-                // Кнопки Thrustmaster
-                Add("BTN_Accelerator", thrustmasterInput.IsPressed("BTN_Accelerator"));
-                Add("BTN_Decelerator", thrustmasterInput.IsPressed("BTN_Decelerator"));
-                Add("BTN_LeftShift", thrustmasterInput.IsPressed("BTN_LeftShift"));
-            }
-            else if (kb != null)
-            {
-                ActiveDevice = "KEYBOARD";
-                boost = kb.leftShiftKey.isPressed;
-                if (kb.upArrowKey.isPressed) pitch += 1f;
-                if (kb.downArrowKey.isPressed) pitch -= 1f;
-                if (kb.leftArrowKey.isPressed || kb.qKey.isPressed) yaw -= 1f;
-                if (kb.rightArrowKey.isPressed || kb.eKey.isPressed) yaw += 1f;
-                if (kb.aKey.isPressed) roll -= 1f;
-                if (kb.dKey.isPressed) roll += 1f;
-                throttle = kb.wKey.isPressed ? 1f : 0f;
-                brake = kb.sKey.isPressed ? 1f : 0f;
+                    Add("BTN_Accelerator", thrustmasterInput.IsPressed("BTN_Accelerator"));
+                    Add("BTN_Decelerator", thrustmasterInput.IsPressed("BTN_Decelerator"));
+                    Add("BTN_LeftShift", thrustmasterInput.IsPressed("BTN_LeftShift"));
+                }
+                else if (ActiveDevice == "MOZA" && mozaReady)
+                {
+                    pitch = mozaInput.pitch;
+                    yaw = mozaInput.yaw;
+                    roll = mozaInput.roll;
+                    throttle = mozaInput.ThrottlePedal;
+                    brake = mozaInput.BrakePedal;
+                    boost = mozaInput.Boost;
 
-                Add("W", throttle > 0f);
-                Add("S", brake > 0f);
-                Add("A", roll < 0f);
-                Add("D", roll > 0f);
-                Add("BTN_LeftShift", boost);
+                    Add("BTN_South", mozaInput.IsPressed("BTN_South"));
+                    Add("BTN_North", mozaInput.IsPressed("BTN_North"));
+                    Add("BTN_East", mozaInput.IsPressed("BTN_East"));
+                    Add("BTN_West", mozaInput.IsPressed("BTN_West"));
+                    Add("BTN_LeftShift", mozaInput.IsPressed("BTN_LeftShift"));
+                    Add("BTN_RightShift", mozaInput.IsPressed("BTN_RightShift"));
+                    Add("BTN_Return", mozaInput.IsPressed("BTN_Return"));
+                    Add("BTN_Share", mozaInput.IsPressed("BTN_Share"));
+                    Add("BTN_Options", mozaInput.IsPressed("BTN_Options"));
+                    Add("BTN_Home", mozaInput.IsPressed("BTN_Home"));
+                }
+                else if (kb != null)
+                {
+                    ActiveDevice = "KEYBOARD";
+                    boost = kb.leftShiftKey.isPressed;
+                    if (kb.upArrowKey.isPressed) pitch += 1f;
+                    if (kb.downArrowKey.isPressed) pitch -= 1f;
+                    if (kb.leftArrowKey.isPressed || kb.qKey.isPressed) yaw -= 1f;
+                    if (kb.rightArrowKey.isPressed || kb.eKey.isPressed) yaw += 1f;
+                    if (kb.aKey.isPressed) roll -= 1f;
+                    if (kb.dKey.isPressed) roll += 1f;
+                    throttle = kb.wKey.isPressed ? 1f : 0f;
+                    brake = kb.sKey.isPressed ? 1f : 0f;
+
+                    Add("W", throttle > 0f);
+                    Add("S", brake > 0f);
+                    Add("A", roll < 0f);
+                    Add("D", roll > 0f);
+                    Add("BTN_LeftShift", boost);
+                }
             }
 
             // --- Объединение педалей от двух устройств ---
-            if (useMoza && useThrustmaster && thrustmasterInput != null)
+            if (useMoza && useThrustmaster && mozaReady && tmReady)
             {
                 float blendedAccel = Mathf.Lerp(throttle, thrustmasterInput.ThrottlePedal, pedalBlend);
                 float blendedBrake = Mathf.Lerp(brake, thrustmasterInput.BrakePedal, pedalBlend);
@@ -177,6 +202,6 @@ namespace SpaceVR
             void OnBoost() { /* Можно передавать события форсажа в UI */ }
         }
 
-        public static string GetCurrentDevice() => FindAnyObjectByType<InputManager>()?.ActiveDevice ?? "KEYBOARD";
+        public static string GetCurrentDevice() => Instance != null ? Instance.ActiveDevice : (FindAnyObjectByType<InputManager>()?.ActiveDevice ?? "KEYBOARD");
     }
 }
