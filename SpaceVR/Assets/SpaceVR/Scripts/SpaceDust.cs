@@ -125,16 +125,21 @@ namespace SpaceVR
             var c = follow.position;
             float half = boxSize * 0.5f;
             int n = _ps.GetParticles(_parts);
+            bool changed = false;
             for (int i = 0; i < n; i++)
             {
                 var p = _parts[i].position - c;
-                p.x = Mathf.Repeat(p.x + half, boxSize) - half;
-                p.y = Mathf.Repeat(p.y + half, boxSize) - half;
-                p.z = Mathf.Repeat(p.z + half, boxSize) - half;
-                _parts[i].position = c + p;
+                if (p.x > half || p.x < -half || p.y > half || p.y < -half || p.z > half || p.z < -half)
+                {
+                    p.x = Mathf.Repeat(p.x + half, boxSize) - half;
+                    p.y = Mathf.Repeat(p.y + half, boxSize) - half;
+                    p.z = Mathf.Repeat(p.z + half, boxSize) - half;
+                    _parts[i].position = c + p;
+                    changed = true;
+                }
                 _parts[i].remainingLifetime = 1e6f;
             }
-            _ps.SetParticles(_parts, n);
+            if (changed) _ps.SetParticles(_parts, n);
         }
 
         private void OnDestroy()
