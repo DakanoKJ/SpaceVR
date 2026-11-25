@@ -398,24 +398,19 @@ namespace SpaceVR
         {
             if (_hangarEntrance == null || ship == null) return;
 
-            // Локальные координаты относительно шлюза станции
-            // (Z > 0 — внутри станции / позади входа, Z < 0 — впереди входа в космосе)
+            // Локальные координаты относительно самого входного кольца портала
+            // (Z = 0 — плоскость кольца, Z < 0 — перед кольцом, Z > 0 — сразу внутри за кольцом)
             Vector3 localPos = _hangarEntrance.InverseTransformPoint(ship.transform.position);
 
-            // 1. СТРОГО ЗАПРЕЩАЕМ ЗАХВАТ ЕСЛИ КОРАБЛЬ ПОЗАДИ СТАНЦИИ ИЛИ ПРОЛЕТЕЛ МИМО (Z >= 0)
-            if (localPos.z >= 0f) return;
+            // Зона захвата луча строго у самого кольца шлюза
+            float radialSq = localPos.x * localPos.x + localPos.y * localPos.y;
+            bool inPortalRing = localPos.z >= -24f && localPos.z <= 24f && radialSq < 25f * 25f;
 
-            // 2. Зона захвата луча строго у самого шлюза (коридор входных колец: от -95м до -15м)
-            bool inApproachCorridor = localPos.z >= -95f && localPos.z <= -15f &&
-                                     Mathf.Abs(localPos.x) < 30f &&
-                                     Mathf.Abs(localPos.y) < 26f;
-
-            // 3. Корабль направлен в шлюз или движется в его сторону
             Vector3 vel = _shipRb != null ? _shipRb.linearVelocity : ship.ForwardWorld * ship.Speed;
-            bool movingIn = vel.sqrMagnitude > 0.25f && Vector3.Dot(vel.normalized, _hangarEntrance.forward) > 0.05f;
-            bool facingIn = Vector3.Dot(ship.ForwardWorld, _hangarEntrance.forward) > 0.25f;
+            bool movingIn = vel.sqrMagnitude > 0.25f && Vector3.Dot(vel.normalized, _hangarEntrance.forward) > -0.1f;
+            bool facingIn = Vector3.Dot(ship.ForwardWorld, _hangarEntrance.forward) > 0.1f;
 
-            if (inApproachCorridor && (movingIn || facingIn))
+            if (inPortalRing && (movingIn || facingIn))
             {
                 StartDockingSequence();
             }
@@ -636,11 +631,12 @@ namespace SpaceVR
             portalGo.transform.localRotation = Quaternion.identity;
             _hangarEntrance = portalGo.transform;
 
-            // 1. Загрузка высокодетализированной 3D-модели Аномалии из Blender
+            // 1. Загрузка высокодетализированной 3D-модели Аномалии из Blender в корень станции
+            GameObject model = null;
             var stationPrefab = Resources.Load<GameObject>("SpaceVR/Station/Station_Orion7");
             if (stationPrefab != null)
             {
-                var model = Instantiate(stationPrefab, portalGo.transform, false);
+                model = Instantiate(stationPrefab, _stationRoot.transform, false);
                 model.name = "Station_Orion7_Mesh";
                 model.transform.localPosition = Vector3.zero;
                 model.transform.localRotation = Quaternion.identity;
@@ -674,40 +670,98 @@ namespace SpaceVR
                 var padT = model.transform.Find("Hangar_Interior");
                 if (padT != null) _landingPad = padT;
 
-                // Настройка аутентичных материалов No Man's Sky (PBR + неоновое свечение)
+                // Настройка тёмных металлических материалов (без слепящего засвета)
                 SetupAnomalyMaterials(model);
+
+                // Ориентируем _hangarEntrance СТРОГО по реальному центру кольца Anomaly_Portal и внутрь станции!
+                var portalMesh = CockpitControlsAnimator.FindDeep(model.transform, "Anomaly_Portal");
+                if (portalMesh != null)
+                {
+                    var pr = portalMesh.GetComponent<Renderer>();
+                    Vector3 portalWorldPos = pr != null ? pr.bounds.center : portalMesh.position;
+                    Vector3 inward = (stationPos - portalWorldPos).normalized;
+                    if (inward.sqrMagnitude > 0.01f)
+                    {
+                        portalGo.transform.SetPositionAndRotation(portalWorldPos, Quaternion.LookRotation(inward, Vector3.up));
+                    }
+                }
             }
 
-            // Добавляем кинематографическое освещение Аномалии в космосе
-            BuildStationLighting(portalGo.transform);
+            // Закрываем внутреннюю полость станции тёмной ангарной сферой (чтобы не просвечивала на звёзды)
+            BuildStationInterior(_stationRoot.transform, portalGo.transform);
 
-            // Освещение внутреннего ангара, чтобы внутри было ярко видно палубу и свет выходил наружу
+            // Добавляем умеренное локальное освещение станции
+            BuildStationLighting(_stationRoot.transform);
+
+            // Мягкое освещение внутреннего ангара
             var hangarLightGo = new GameObject("Hangar_Interior_Light");
             hangarLightGo.transform.SetParent(portalGo.transform, false);
-            hangarLightGo.transform.localPosition = new Vector3(0f, 4f, 35f);
+            hangarLightGo.transform.localPosition = new Vector3(0f, 4f, 45f);
             var hl = hangarLightGo.AddComponent<Light>();
             hl.type = LightType.Point;
-            hl.color = new Color(0.25f, 0.90f, 1.0f);
-            hl.range = 150f;
-            hl.intensity = 8.5f;
+            hl.color = new Color(0.22f, 0.78f, 0.95f);
+            hl.range = 140f;
+            hl.intensity = 2.2f;
 
-            // Голографические навигационные световые ворота перед входом (четко показывают створ влета!)
+            // Лёгкие навигационные кольца перед самим порталом
             BuildApproachGateGuides(portalGo.transform);
 
-            // Поток частиц втягивающего луча и факелы двигателей станции
-            BuildStationParticles(portalGo.transform);
+            // Поток частиц втягивающего луча (начинается прямо от кольца портала) и факелы двигателей
+            BuildStationParticles(portalGo.transform, _stationRoot.transform);
 
             // Голографический 3D-маркер над Аномалией
-            BuildHolographicWaypoint(portalGo.transform);
+            BuildHolographicWaypoint(_stationRoot.transform);
 
             // Очищаем астероиды в радиусе сферы Аномалии (350 м)
             ClearAsteroids(stationPos, 350f);
         }
 
+        private void BuildStationInterior(Transform stationRoot, Transform entrance)
+        {
+            // Внутренняя оболочка сферы (Cull Front — видна только изнутри, не закрывает вход снаружи)
+            var inner = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            inner.name = "Station_Inner_Shell";
+            StripCollider(inner);
+            inner.transform.SetParent(stationRoot, false);
+            inner.transform.localPosition = Vector3.zero;
+            inner.transform.localScale = Vector3.one * 184f;
+
+            var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            if (sh != null)
+            {
+                var mat = new Material(sh);
+                var col = new Color(0.045f, 0.055f, 0.075f);
+                mat.color = col;
+                mat.SetColor("_BaseColor", col);
+                mat.SetFloat("_Metallic", 0.65f);
+                mat.SetFloat("_Smoothness", 0.30f);
+                mat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Front);
+                var r = inner.GetComponent<Renderer>();
+                r.sharedMaterial = mat;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            // Посадочные направляющие огни внутри ангара (от кольца вглубь)
+            var matGuide = MakeEmitMat("MAT_Hangar_Strip", new Color(0.15f, 0.75f, 0.95f), 1.4f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                strip.name = side < 0 ? "Hangar_Guide_L" : "Hangar_Guide_R";
+                StripCollider(strip);
+                strip.transform.SetParent(entrance, false);
+                strip.transform.localPosition = new Vector3(side * 12f, -7f, 45f);
+                strip.transform.localScale = new Vector3(0.45f, 0.35f, 80f);
+                var sr = strip.GetComponent<Renderer>();
+                sr.sharedMaterial = matGuide;
+                sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+        }
+
         private void BuildApproachGateGuides(Transform entrance)
         {
-            float[] distances = { -15f, -38f, -65f };
-            float[] scales = { 1.0f, 1.25f, 1.55f };
+            float[] distances = { -22f, -46f };
+            float[] scales = { 1.05f, 1.25f };
+            var subtleMat = MakeEmitMat("MAT_Gate_Subtle", new Color(0.18f, 0.85f, 1.0f), 1.4f);
 
             for (int i = 0; i < distances.Length; i++)
             {
@@ -715,9 +769,8 @@ namespace SpaceVR
                 gateGo.transform.SetParent(entrance, false);
                 gateGo.transform.localPosition = new Vector3(0f, 0f, distances[i]);
 
-                // 6-угольная неоновая рамка ворот (как в No Man's Sky)
                 int segs = 6;
-                float radius = 22f * scales[i];
+                float radius = 19f * scales[i];
                 for (int s = 0; s < segs; s++)
                 {
                     float a1 = s * Mathf.PI * 2f / segs;
@@ -731,11 +784,11 @@ namespace SpaceVR
                     beam.transform.SetParent(gateGo.transform, false);
                     beam.transform.localPosition = mid;
                     beam.transform.localRotation = Quaternion.FromToRotation(Vector3.right, diff);
-                    beam.transform.localScale = new Vector3(diff.magnitude, 1.2f, 1.2f);
+                    beam.transform.localScale = new Vector3(diff.magnitude, 0.55f, 0.55f);
                     StripCollider(beam);
 
                     var mr = beam.GetComponent<MeshRenderer>();
-                    mr.sharedMaterial = _matAccent;
+                    mr.sharedMaterial = subtleMat;
                     mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     _guidanceRenderers.Add(mr);
                 }
@@ -744,37 +797,53 @@ namespace SpaceVR
 
         private void BuildStationLighting(Transform root)
         {
-            // 1. Главный звездный свет (Star Key Light), освещающий фасад станции
+            // Локальный ключевой свет у фасада станции (не Directional, чтобы не засвечивать всю сцену!)
             var keyLightGo = new GameObject("Station_Key_Light");
             keyLightGo.transform.SetParent(root, false);
-            keyLightGo.transform.localPosition = new Vector3(-80f, 60f, -120f);
-            keyLightGo.transform.localRotation = Quaternion.Euler(22f, 35f, 0f);
+            keyLightGo.transform.localPosition = new Vector3(-110f, 95f, -150f);
             var keyLight = keyLightGo.AddComponent<Light>();
-            keyLight.type = LightType.Directional;
-            keyLight.color = new Color(1.0f, 0.97f, 0.92f);
-            keyLight.intensity = 2.8f;
+            keyLight.type = LightType.Point;
+            keyLight.color = new Color(0.95f, 0.96f, 1.0f);
+            keyLight.range = 420f;
+            keyLight.intensity = 2.0f;
 
-            // 2. Мягкий контровой свет (Rim Light) для подчеркивания силуэта сферы в космосе
+            // Мягкий холодный контровой свет с другой стороны сферы
             var rimLightGo = new GameObject("Station_Rim_Light");
             rimLightGo.transform.SetParent(root, false);
-            rimLightGo.transform.localPosition = new Vector3(80f, -40f, 150f);
-            rimLightGo.transform.localRotation = Quaternion.Euler(-30f, -145f, 0f);
+            rimLightGo.transform.localPosition = new Vector3(110f, -60f, 140f);
             var rimLight = rimLightGo.AddComponent<Light>();
-            rimLight.type = LightType.Directional;
-            rimLight.color = new Color(0.35f, 0.65f, 1.0f);
-            rimLight.intensity = 1.6f;
+            rimLight.type = LightType.Point;
+            rimLight.color = new Color(0.28f, 0.62f, 1.0f);
+            rimLight.range = 400f;
+            rimLight.intensity = 1.1f;
         }
 
         private void SetupAnomalyMaterials(GameObject model)
         {
-            var pbrHullWhite = MakeLitMat("MAT_Anomaly_Hull_White", new Color(0.92f, 0.94f, 0.98f), 0.25f, 0.65f);
-            var pbrStripesRed = MakeLitMat("MAT_Anomaly_Stripes_Red", new Color(0.88f, 0.10f, 0.12f), 0.20f, 0.60f);
-            var pbrMachinery = MakeLitMat("MAT_Anomaly_Machinery", new Color(0.14f, 0.16f, 0.20f), 0.80f, 0.45f);
-            var emitPortal = MakeEmitMat("MAT_Anomaly_Portal_Glow", new Color(0.2f, 0.90f, 1.0f), 7.5f);
-            var emitGreen = MakeEmitMat("MAT_Anomaly_Green", new Color(0.15f, 1f, 0.35f), 5.0f);
-            var emitEngine = MakeEmitMat("MAT_Anomaly_Engine_Glow", new Color(1.0f, 0.50f, 0.05f), 8.5f);
-            var emitAmber = MakeEmitMat("MAT_Anomaly_Amber_Light", new Color(1.0f, 0.80f, 0.2f), 5.0f);
-            var emitWindows = MakeEmitMat("MAT_Anomaly_Windows", new Color(1.0f, 0.85f, 0.35f), 4.5f);
+            var pbrHullDark = MakeLitMat("MAT_Anomaly_Hull_Dark", new Color(0.19f, 0.21f, 0.25f), 0.55f, 0.38f);
+            var texBrushed = Resources.Load<Texture2D>("SpaceVR/Textures/TEX_Brushed_Albedo");
+            var texBrushedN = Resources.Load<Texture2D>("SpaceVR/Textures/TEX_Brushed_Normal");
+            if (texBrushed != null)
+            {
+                pbrHullDark.mainTexture = texBrushed;
+                pbrHullDark.SetTexture("_BaseMap", texBrushed);
+                pbrHullDark.SetTextureScale("_BaseMap", new Vector2(8f, 8f));
+            }
+            if (texBrushedN != null)
+            {
+                pbrHullDark.EnableKeyword("_NORMALMAP");
+                pbrHullDark.SetTexture("_BumpMap", texBrushedN);
+                pbrHullDark.SetFloat("_BumpScale", 0.5f);
+                pbrHullDark.SetTextureScale("_BumpMap", new Vector2(8f, 8f));
+            }
+
+            var pbrStripesRed = MakeLitMat("MAT_Anomaly_Stripes_Red", new Color(0.42f, 0.07f, 0.08f), 0.30f, 0.38f);
+            var pbrMachinery = MakeLitMat("MAT_Anomaly_Machinery", new Color(0.08f, 0.09f, 0.12f), 0.78f, 0.40f);
+            var emitPortal = MakeEmitMat("MAT_Anomaly_Portal_Glow", new Color(0.18f, 0.85f, 1.0f), 1.6f);
+            var emitGreen = MakeEmitMat("MAT_Anomaly_Green", new Color(0.15f, 0.90f, 0.35f), 1.8f);
+            var emitEngine = MakeEmitMat("MAT_Anomaly_Engine_Glow", new Color(1.0f, 0.48f, 0.06f), 2.5f);
+            var emitAmber = MakeEmitMat("MAT_Anomaly_Amber_Light", new Color(0.95f, 0.72f, 0.2f), 1.5f);
+            var emitWindows = MakeEmitMat("MAT_Anomaly_Windows", new Color(0.95f, 0.80f, 0.35f), 1.3f);
 
             var renderers = model.GetComponentsInChildren<MeshRenderer>(true);
             foreach (var mr in renderers)
@@ -786,7 +855,7 @@ namespace SpaceVR
                     if (m == null) continue;
                     string name = m.name;
                     if (name.Contains("Stripes_Red") || name.Contains("Red")) sharedMats[i] = pbrStripesRed;
-                    else if (name.Contains("Hull_White") || name.Contains("White")) sharedMats[i] = pbrHullWhite;
+                    else if (name.Contains("Hull_White") || name.Contains("White")) sharedMats[i] = pbrHullDark;
                     else if (name.Contains("Portal_Glow") || name.Contains("Accent")) sharedMats[i] = emitPortal;
                     else if (name.Contains("Engine_Glow") || name.Contains("Flame")) sharedMats[i] = emitEngine;
                     else if (name.Contains("Windows") || name.Contains("Window")) sharedMats[i] = emitWindows;
@@ -863,7 +932,7 @@ namespace SpaceVR
             }
         }
 
-        private void BuildStationParticles(Transform entrance)
+        private void BuildStationParticles(Transform entrance, Transform stationRoot)
         {
             var sh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Particles/Standard Unlit");
             Material pMat = null;
@@ -894,19 +963,19 @@ namespace SpaceVR
                 pMat.renderQueue = 3000;
             }
 
-            // 1. Поток частиц втягивающего луча (строго в зоне шлюза от -95м до 0м)
+            // 1. Поток частиц втягивающего луча (начинается строго из светящегося кольца и бьёт внутрь)
             var tractorGo = new GameObject("TractorBeam_Particles");
             tractorGo.transform.SetParent(entrance, false);
-            tractorGo.transform.localPosition = new Vector3(0f, 0f, -95f);
+            tractorGo.transform.localPosition = Vector3.zero;
             tractorGo.transform.localRotation = Quaternion.identity;
 
             var ps = tractorGo.AddComponent<ParticleSystem>();
             var main = ps.main;
             main.simulationSpace = ParticleSystemSimulationSpace.Local;
-            main.startLifetime = 2.6f;
+            main.startLifetime = 2.4f;
             main.startSpeed = 36f;
-            main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 1.3f);
-            main.startColor = new Color(0.22f, 0.92f, 1.0f, 0.55f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.40f, 1.15f);
+            main.startColor = new Color(0.22f, 0.92f, 1.0f, 0.50f);
             main.maxParticles = 240;
 
             var em = ps.emission;
@@ -915,7 +984,7 @@ namespace SpaceVR
             var shape = ps.shape;
             shape.shapeType = ParticleSystemShapeType.Cone;
             shape.angle = 0f;
-            shape.radius = 18f;
+            shape.radius = 12f;
             shape.radiusThickness = 0.85f;
 
             var psr = tractorGo.GetComponent<ParticleSystemRenderer>();
@@ -926,7 +995,7 @@ namespace SpaceVR
 
             // 2. Ионные факелы двигателей станции (снизу/сзади сферы)
             var engGo = new GameObject("Anomaly_Engine_Plumes");
-            engGo.transform.SetParent(entrance, false);
+            engGo.transform.SetParent(stationRoot, false);
             engGo.transform.localPosition = new Vector3(0f, -95f, 45f);
             engGo.transform.localRotation = Quaternion.Euler(70f, 0f, 0f);
 
