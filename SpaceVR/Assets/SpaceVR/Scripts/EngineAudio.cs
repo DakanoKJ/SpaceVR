@@ -25,7 +25,7 @@ namespace SpaceVR
         private ShipDamage _damage;
         private ShipMalfunctions _malf;
         private AudioSource _synthSrc, _sfx;
-        private AudioClip _hit, _ring, _alarm, _beep;
+        private AudioClip _hit, _ring, _alarm, _beep, _purge, _tractor;
         private EngineSynth _synth;
         private float _alarmNext;
         private Vector3 _prevInput;
@@ -53,6 +53,8 @@ namespace SpaceVR
             _ring = MakeChime();
             _alarm = MakeAlarm();
             _beep = MakeBeep();
+            _purge = MakePurge();
+            _tractor = MakeTractor();
         }
 
         private void OnEnable()
@@ -116,6 +118,8 @@ namespace SpaceVR
         private void OnFault(ShipMalfunctions.Fault f) { _synth.Creak(0.7f); _alarmNext = 0f; }
 
         public void PlayRing() => _sfx.PlayOneShot(_ring, masterVolume * 0.6f);
+        public void PlayCoolantPurge() { if (_sfx != null && _purge != null) _sfx.PlayOneShot(_purge, masterVolume * 0.65f); }
+        public void PlayTractorHum() { if (_sfx != null && _tractor != null) _sfx.PlayOneShot(_tractor, masterVolume * 0.7f); }
 
         // ---------- готовые клипы ----------
         private static int Rate => AudioSettings.outputSampleRate;
@@ -186,6 +190,47 @@ namespace SpaceVR
                 d[i] = 0.4f * Mathf.Sin(2 * Mathf.PI * f * t) * Mathf.Exp(-t * 5f) * Mathf.Clamp01(t * 300f);
             }
             var c = AudioClip.Create("Chime", n, 1, r, false);
+            c.SetData(d, 0);
+            return c;
+        }
+
+        private static AudioClip MakePurge()
+        {
+            // криогенный сброс давления: шипящий поток + короткий щелчок клапана
+            int r = Rate, n = (int)(r * 1.1f);
+            var d = new float[n];
+            var rnd = new System.Random(17);
+            float lp = 0f, prev = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / r;
+                float noise = (float)rnd.NextDouble() * 2f - 1f;
+                lp += (noise - lp) * 0.25f;
+                float hp = lp - prev;
+                prev = lp;
+                float env = Mathf.Clamp01(t * 25f) * Mathf.Exp(-t * 2.4f);
+                float click = Mathf.Sin(2 * Mathf.PI * 240f * t) * Mathf.Exp(-t * 45f);
+                d[i] = (hp * 0.75f + click * 0.35f) * env * 0.65f;
+            }
+            var c = AudioClip.Create("Purge", n, 1, r, false);
+            c.SetData(d, 0);
+            return c;
+        }
+
+        private static AudioClip MakeTractor()
+        {
+            // нарастающий низкочастотный резонанс втягивающего луча
+            int r = Rate, n = (int)(r * 1.6f);
+            var d = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / r;
+                float f = Mathf.Lerp(72f, 144f, t / 1.6f);
+                float s = Mathf.Sin(2 * Mathf.PI * f * t) * 0.6f + Mathf.Sin(2 * Mathf.PI * f * 1.5f * t) * 0.25f;
+                float env = Mathf.Clamp01(t * 4f) * Mathf.Clamp01((1.6f - t) * 2.5f);
+                d[i] = s * env * 0.45f;
+            }
+            var c = AudioClip.Create("Tractor", n, 1, r, false);
             c.SetData(d, 0);
             return c;
         }
