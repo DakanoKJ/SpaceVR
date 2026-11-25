@@ -73,6 +73,9 @@ namespace SpaceVR
             if (left != null) BuildLeftMFD(left);
             if (right != null) BuildRightMFD(right);
             if (console != null) BuildConsoleMFD(console);
+
+            if (ship.GetComponent<HolographicCourseHUD>() == null)
+                ship.gameObject.AddComponent<HolographicCourseHUD>();
         }
 
         private void EnsureSprite()
