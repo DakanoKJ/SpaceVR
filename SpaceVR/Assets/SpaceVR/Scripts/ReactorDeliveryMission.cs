@@ -894,27 +894,29 @@ namespace SpaceVR
                 pMat.renderQueue = 3000;
             }
 
-            // 1. Поток частиц втягивающего луча (летят от входных колец внутрь ангара)
+            // 1. Поток частиц втягивающего луча (летят строго по оси +Z от дальнего края коридора через кольца внутрь ангара)
             var tractorGo = new GameObject("TractorBeam_Particles");
             tractorGo.transform.SetParent(entrance, false);
-            tractorGo.transform.localPosition = new Vector3(0f, 0f, -72f);
+            tractorGo.transform.localPosition = new Vector3(0f, 0f, -125f);
             tractorGo.transform.localRotation = Quaternion.identity;
 
             var ps = tractorGo.AddComponent<ParticleSystem>();
             var main = ps.main;
             main.simulationSpace = ParticleSystemSimulationSpace.Local;
-            main.startLifetime = 2.6f;
-            main.startSpeed = 38f;
+            main.startLifetime = 2.8f;
+            main.startSpeed = 48f;
             main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 1.3f);
             main.startColor = new Color(0.22f, 0.92f, 1.0f, 0.55f);
             main.maxParticles = 240;
 
             var em = ps.emission;
-            em.rateOverTime = 75f;
+            em.rateOverTime = 85f;
 
             var shape = ps.shape;
-            shape.shapeType = ParticleSystemShapeType.Circle;
-            shape.radius = 22f;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 0f;
+            shape.radius = 18f;
+            shape.radiusThickness = 0.85f;
 
             var psr = tractorGo.GetComponent<ParticleSystemRenderer>();
             psr.renderMode = ParticleSystemRenderMode.Stretch;
