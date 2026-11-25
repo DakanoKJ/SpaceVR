@@ -67,7 +67,10 @@ namespace SpaceVR
         public float BrakePedal { get; private set; }
         public bool Boost { get; private set; }
         public bool CoolantPurgePressed { get; private set; }
+        public bool HasInput { get; private set; }
         public bool IsPressed(string name) => (name == "BTN_LeftShift" && Boost);
+
+        private float _prevThrottle = -1f;
 
         private InputDevice _targetDevice;
         private AxisControl _twistControl;
@@ -255,9 +258,9 @@ namespace SpaceVR
                 rawPurge = simPurge;
             }
 
-            // Клавиатура (New Input System)
+            // Клавиатура (только если нет InputManager, чтобы клавиши не двигали модельку штурвала)
             bool kbActive = false;
-            if (Keyboard.current != null)
+            if (InputManager.Instance == null && Keyboard.current != null)
             {
                 var kb = Keyboard.current;
                 if (kb.leftShiftKey.isPressed) { rawBoost = true; kbActive = true; }
@@ -296,8 +299,12 @@ namespace SpaceVR
             BrakePedal = Mathf.Clamp01(rawBrake);
             CoolantPurgePressed = rawPurge;
 
-            // Передаем в корабль: если реальный джойстик подключен или идет ввод с клавиатуры/симуляции
-            if (ship != null && (IsConnected || simulate || kbActive))
+            bool sliderMoved = _sliderControl != null && _prevThrottle >= 0f && Mathf.Abs(ThrottlePedal - _prevThrottle) > 0.015f;
+            _prevThrottle = ThrottlePedal;
+            HasInput = Mathf.Abs(pitch) > 0.02f || Mathf.Abs(roll) > 0.02f || Mathf.Abs(yaw) > 0.02f || Boost || CoolantPurgePressed || sliderMoved;
+
+            // Если нет InputManager, передаем в корабль напрямую
+            if (InputManager.Instance == null && ship != null && (IsConnected || simulate || kbActive))
             {
                 ship.Boost = Boost;
                 ship.SetExternalInput(

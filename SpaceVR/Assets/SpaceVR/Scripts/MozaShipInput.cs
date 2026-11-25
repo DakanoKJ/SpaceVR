@@ -56,10 +56,11 @@ namespace SpaceVR
         private readonly HashSet<string> _prevPressed = new HashSet<string>();
         public bool IsPressed(string name) => _pressed.Contains(name);
         // Совместимость с InputManager
-        public float pitch => 0f;
-        public float yaw => Steering;
-        public float roll => Steering;
-        public bool Boost => IsPressed("BTN_LeftShift");
+        public float pitch { get; private set; }
+        public float yaw { get; private set; }
+        public float roll { get; private set; }
+        public bool Boost { get; private set; }
+        public bool HasInput { get; private set; }
         private bool Down(string name) => _pressed.Contains(name) && !_prevPressed.Contains(name);
         private float _pitch;
 
@@ -125,10 +126,19 @@ namespace SpaceVR
             if (IsPressed("BTN_RightShift") || IsPressed("HAT_Down")) pitchTarget -= 1f;
             if (IsPressed("BTN_LeftShift") || IsPressed("HAT_Up")) pitchTarget += 1f;
             _pitch = Mathf.MoveTowards(_pitch, Mathf.Clamp(pitchTarget, -1f, 1f), pitchRamp * Time.deltaTime);
-            float pitch = _pitch - (clutchPitchesUp ? ClutchPedal : 0f);
+            float p = Mathf.Clamp(_pitch - (clutchPitchesUp ? ClutchPedal : 0f), -1f, 1f);
 
-            ship.Boost = IsPressed("BTN_South");
-            ship.SetExternalInput(Mathf.Clamp(pitch, -1f, 1f), s * yawFromWheel, s, ThrottlePedal, BrakePedal);
+            pitch = p;
+            yaw = s * yawFromWheel;
+            roll = s;
+            Boost = IsPressed("BTN_South");
+            HasInput = Mathf.Abs(s) > 0.02f || Mathf.Abs(p) > 0.02f || ThrottlePedal > 0.02f || BrakePedal > 0.02f || ClutchPedal > 0.02f || Boost;
+
+            if (InputManager.Instance == null)
+            {
+                ship.Boost = Boost;
+                ship.SetExternalInput(pitch, yaw, roll, ThrottlePedal, BrakePedal);
+            }
 
             if (Down("BTN_Share")) ship.ResetOrientation();
             if (Down("BTN_Options")) RecenterHeadset();
