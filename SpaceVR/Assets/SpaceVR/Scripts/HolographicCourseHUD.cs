@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UI;
+using TMPro;
 
 namespace SpaceVR
 {
@@ -27,7 +28,7 @@ namespace SpaceVR
         private RectTransform _root;
         private CanvasGroup _cg;
         private Sprite _whiteSprite;
-        private Font _font;
+        private TMP_FontAsset _tmpFont;
 
         private RectTransform _horizonGroup;
         private RectTransform _progradeRt;
@@ -35,11 +36,11 @@ namespace SpaceVR
 
         private RectTransform _targetBoxRt;
         private Image[] _targetCorners;
-        private Text _targetLabel;
+        private TextMeshProUGUI _targetLabel;
 
         private RectTransform _edgeArrowRt;
         private Image _edgeArrowImg;
-        private Text _edgeLabel;
+        private TextMeshProUGUI _edgeLabel;
 
         private void Start()
         {
@@ -49,7 +50,7 @@ namespace SpaceVR
 
             _rb = ship.GetComponent<Rigidbody>();
             _eye = CockpitControlsAnimator.FindDeep(ship.transform, "PILOT_EyePoint");
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _tmpFont = CockpitHUD.GetTMPFont();
 
             BuildSprite();
             BuildCanvas();
@@ -273,22 +274,22 @@ namespace SpaceVR
             return img;
         }
 
-        private Text AddLabel(RectTransform parent, Vector2 pos, Vector2 size, int fontSize, Color col, TextAnchor align)
+        private TextMeshProUGUI AddLabel(RectTransform parent, Vector2 pos, Vector2 size, int fontSize, Color col, TextAnchor align)
         {
-            var go = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            var go = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
             var rt = (RectTransform)go.transform;
             rt.SetParent(parent, false);
             rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.anchoredPosition = pos;
             rt.sizeDelta = size;
-            var t = go.GetComponent<Text>();
-            t.font = _font;
+            var t = go.GetComponent<TextMeshProUGUI>();
+            if (_tmpFont != null) t.font = _tmpFont;
             t.fontSize = fontSize;
-            t.fontStyle = FontStyle.Bold;
+            t.fontStyle = FontStyles.Bold;
             t.color = col;
-            t.alignment = align;
-            t.horizontalOverflow = HorizontalWrapMode.Overflow;
-            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.alignment = align == TextAnchor.UpperCenter ? TextAlignmentOptions.Top : TextAlignmentOptions.Center;
+            t.textWrappingMode = TextWrappingModes.NoWrap;
+            t.overflowMode = TextOverflowModes.Overflow;
             t.raycastTarget = false;
             return t;
         }

@@ -1,7 +1,7 @@
 using System.Collections.Generic;
-using System.Text;
 using UnityEngine;
 using UnityEngine.UI;
+using TMPro;
 
 namespace SpaceVR
 {
@@ -27,7 +27,8 @@ namespace SpaceVR
 
         private ShipDamage _dmg;
         private float _next;
-        private Font _font;
+        private static TMP_FontAsset _cachedTmpFont;
+        private TMP_FontAsset _tmpFont;
         private Sprite _whiteSprite;
 
         private const float PxPerM = 5000f;   // 1 px = 0,2 мм — текст чёткий в шлеме
@@ -36,24 +37,38 @@ namespace SpaceVR
         private CanvasGroup _cgMain, _cgLeft, _cgRight, _cgConsole;
 
         // SCR_Main
-        private Text _mainHeaderStatus, _mainSpeedVal, _mainNavText, _mainFaultBanner;
-        private Text _mainThrustPct, _mainReactorPct;
+        private TextMeshProUGUI _mainHeaderStatus, _mainSpeedVal, _mainNavText, _mainFaultBanner;
+        private TextMeshProUGUI _mainThrustPct, _mainReactorPct;
         private Image _mainStatusBadge, _mainThrustFill, _mainReactorFill, _mainHorizonLine;
         private RectTransform _mainHorizonRt, _mainNavDotRt;
 
         // SCR_Left
-        private Text _leftHullVal, _leftTempVal, _leftCoolantVal, _leftAssistVal, _leftHitBanner;
+        private TextMeshProUGUI _leftHullVal, _leftTempVal, _leftCoolantVal, _leftAssistVal, _leftHitBanner;
         private Image _leftHullFill, _leftTempFill, _leftAssistFill;
 
         // SCR_Right
-        private Text _rightDeviceVal, _rightAxesVal, _rightSeatVal, _rightSeatStatus;
+        private TextMeshProUGUI _rightDeviceVal, _rightAxesVal, _rightSeatVal, _rightSeatStatus;
         private Image _rightDeviceBadge, _rightStickDot;
         private RectTransform _rightStickDotRt;
         private float _rightPadRadius;
 
         // SCR_Console
-        private Text _consoleHeader, _consoleMissionVal, _consoleTimerVal, _consoleSubVal;
+        private TextMeshProUGUI _consoleHeader, _consoleMissionVal, _consoleTimerVal, _consoleSubVal;
         private Image _consoleCoolantFill;
+
+        public static TMP_FontAsset GetTMPFont()
+        {
+            if (_cachedTmpFont != null) return _cachedTmpFont;
+            Font osFont = null;
+            try
+            {
+                osFont = Font.CreateDynamicFontFromOSFont(new[] { "Segoe UI", "Arial", "Liberation Sans", "DejaVu Sans" }, 64);
+            }
+            catch { }
+            if (osFont == null) osFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (osFont != null) _cachedTmpFont = TMP_FontAsset.CreateFontAsset(osFont);
+            return _cachedTmpFont;
+        }
 
         private void Awake()
         {
@@ -66,7 +81,7 @@ namespace SpaceVR
 
         private void Start()
         {
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _tmpFont = GetTMPFont();
             EnsureSprite();
 
             if (main != null) BuildMainMFD(main);
@@ -411,28 +426,40 @@ namespace SpaceVR
             return img;
         }
 
-        private Text AddText(RectTransform parent, string name, string txt, int size, Color col, TextAnchor align, Vector2 min, Vector2 max, FontStyle style = FontStyle.Normal)
+        private TextMeshProUGUI AddText(RectTransform parent, string name, string txt, int size, Color col, TextAnchor align, Vector2 min, Vector2 max, FontStyle style = FontStyle.Normal)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Text));
+            var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
             var rt = (RectTransform)go.transform;
             rt.SetParent(parent, false);
             rt.anchorMin = min; rt.anchorMax = max;
             rt.offsetMin = rt.offsetMax = Vector2.zero;
-            var t = go.GetComponent<Text>();
-            t.font = _font;
+            var t = go.GetComponent<TextMeshProUGUI>();
+            if (_tmpFont != null) t.font = _tmpFont;
             t.text = txt;
             t.fontSize = Mathf.Max(10, size);
             t.color = col;
-            t.alignment = align;
-            t.fontStyle = style;
-            t.horizontalOverflow = HorizontalWrapMode.Wrap;
-            t.verticalOverflow = VerticalWrapMode.Truncate;
-            t.supportRichText = true;
+            t.alignment = align switch
+            {
+                TextAnchor.UpperLeft => TextAlignmentOptions.TopLeft,
+                TextAnchor.UpperCenter => TextAlignmentOptions.Top,
+                TextAnchor.UpperRight => TextAlignmentOptions.TopRight,
+                TextAnchor.MiddleLeft => TextAlignmentOptions.Left,
+                TextAnchor.MiddleCenter => TextAlignmentOptions.Center,
+                TextAnchor.MiddleRight => TextAlignmentOptions.Right,
+                TextAnchor.LowerLeft => TextAlignmentOptions.BottomLeft,
+                TextAnchor.LowerCenter => TextAlignmentOptions.Bottom,
+                TextAnchor.LowerRight => TextAlignmentOptions.BottomRight,
+                _ => TextAlignmentOptions.Center
+            };
+            t.fontStyle = style == FontStyle.Bold ? FontStyles.Bold : FontStyles.Normal;
+            t.textWrappingMode = TextWrappingModes.Normal;
+            t.overflowMode = TextOverflowModes.Truncate;
+            t.richText = true;
             t.raycastTarget = false;
             return t;
         }
 
-        private void BuildBar(RectTransform parent, string name, string label, Vector2 min, Vector2 max, int fontSize, Color fillCol, out Image fillImg, out Text valText)
+        private void BuildBar(RectTransform parent, string name, string label, Vector2 min, Vector2 max, int fontSize, Color fillCol, out Image fillImg, out TextMeshProUGUI valText)
         {
             var box = AddPanel(parent, name, min, max, BgPanel);
             AddBorder(box, new Color(color.r, color.g, color.b, 0.25f), 2f);
