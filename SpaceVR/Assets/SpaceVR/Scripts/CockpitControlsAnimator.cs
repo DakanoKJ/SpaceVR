@@ -92,6 +92,8 @@ namespace SpaceVR
                 _shifterRightP = _shifter.parent.InverseTransformDirection(right);
                 _shifterFwdP = _shifter.parent.InverseTransformDirection(ship.ForwardWorld);
             }
+
+            UpgradeControlsVisuals();
         }
 
         private void AddPedal(Transform root, string name, Vector3 rightWorld, System.Func<float> value)
@@ -226,6 +228,96 @@ namespace SpaceVR
             }
             if (eye != null && Vector3.Dot(n, eye.position - c) < 0f) n = -n;
             return n;
+        }
+
+        private void UpgradeControlsVisuals()
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            if (shader == null) return;
+
+            Material MakeMat(Color col, float met, float smo, string texBase, string texNorm, Vector2 tile, Color? emit = null)
+            {
+                var mat = new Material(shader);
+                mat.color = col;
+                mat.SetColor("_BaseColor", col);
+                mat.SetFloat("_Metallic", met);
+                mat.SetFloat("_Smoothness", smo);
+
+                if (!string.IsNullOrEmpty(texBase))
+                {
+                    var tb = Resources.Load<Texture2D>("SpaceVR/Textures/" + texBase);
+                    if (tb != null)
+                    {
+                        mat.mainTexture = tb;
+                        mat.SetTexture("_BaseMap", tb);
+                        mat.mainTextureScale = tile;
+                        mat.SetTextureScale("_BaseMap", tile);
+                    }
+                }
+                if (!string.IsNullOrEmpty(texNorm))
+                {
+                    var tn = Resources.Load<Texture2D>("SpaceVR/Textures/" + texNorm);
+                    if (tn != null)
+                    {
+                        mat.EnableKeyword("_NORMALMAP");
+                        mat.SetTexture("_BumpMap", tn);
+                        mat.SetFloat("_BumpScale", 0.75f);
+                        mat.SetTextureScale("_BumpMap", tile);
+                    }
+                }
+                if (emit.HasValue)
+                {
+                    mat.EnableKeyword("_EMISSION");
+                    mat.SetColor("_EmissionColor", emit.Value);
+                }
+                return mat;
+            }
+
+            var matCarbon = MakeMat(new Color(0.28f, 0.30f, 0.34f), 0.25f, 0.62f, "TEX_Carbon_Albedo", "TEX_Carbon_Normal", new Vector2(10f, 10f));
+            var matGrip = MakeMat(new Color(0.32f, 0.33f, 0.35f), 0.0f, 0.22f, "TEX_Grip_Albedo", "TEX_Grip_Normal", new Vector2(14f, 14f));
+            var matTitanium = MakeMat(new Color(0.45f, 0.48f, 0.53f), 0.88f, 0.68f, "TEX_Brushed_Albedo", "TEX_Brushed_Normal", new Vector2(6f, 6f));
+            var matGunmetal = MakeMat(new Color(0.065f, 0.07f, 0.08f), 0.72f, 0.42f, null, null, Vector2.one);
+            var matRubber = MakeMat(new Color(0.03f, 0.03f, 0.035f), 0.0f, 0.16f, null, null, Vector2.one);
+            var matButton = MakeMat(new Color(0.045f, 0.05f, 0.06f), 0.15f, 0.35f, null, null, Vector2.one);
+            var matGlass = MakeMat(new Color(0.01f, 0.02f, 0.03f), 0.1f, 0.90f, null, null, Vector2.one);
+
+            // Сдержанная подсветка вместо яркого мультяшного свечения
+            var matLedCyan = MakeMat(new Color(0.06f, 0.18f, 0.22f), 0.1f, 0.7f, null, null, Vector2.one, new Color(0.10f, 0.48f, 0.62f));
+            var matLedAmber = MakeMat(new Color(0.22f, 0.14f, 0.04f), 0.1f, 0.7f, null, null, Vector2.one, new Color(0.55f, 0.32f, 0.06f));
+            var matLedGreen = MakeMat(new Color(0.05f, 0.20f, 0.10f), 0.1f, 0.7f, null, null, Vector2.one, new Color(0.10f, 0.48f, 0.22f));
+
+            if (_wheel != null)
+            {
+                foreach (var r in _wheel.GetComponentsInChildren<Renderer>(true))
+                {
+                    string n = r.gameObject.name;
+                    if (n == "WHEEL_Rim" || n.StartsWith("WZ_Grip")) r.sharedMaterial = matGrip;
+                    else if (n.StartsWith("WZ_Seam")) r.sharedMaterial = matGunmetal;
+                    else if (n.Contains("Carbon") || n.StartsWith("WHEEL_Plate") || n == "WHEEL_Hub" || n == "WZ_HubInner") r.sharedMaterial = matCarbon;
+                    else if (n.StartsWith("WHEEL_Strut") || n.Contains("Shift") || n.StartsWith("WZ_Paddle_L") || n.StartsWith("WZ_Paddle_R") || n == "WZ_HubBezel" || n == "DIAL_Rotary") r.sharedMaterial = matTitanium;
+                    else if (n == "WZ_Display") r.sharedMaterial = matGlass;
+                    else if (n.Contains("Glow") || n.Contains("Accent") || n.Contains("DisplayBar") || n.Contains("Mark")) r.sharedMaterial = n.Contains("TopMarker") ? matLedAmber : matLedCyan;
+                    else if (n.StartsWith("BTN_") || n == "HAT_DPad") r.sharedMaterial = matButton;
+                    else if (n.Contains("Edge") || n.Contains("Frame")) r.sharedMaterial = matGunmetal;
+                }
+            }
+
+            if (_stick != null)
+            {
+                foreach (var r in _stick.GetComponentsInChildren<Renderer>(true))
+                {
+                    string n = r.gameObject.name;
+                    if (n == "TM_Grip" || n == "TM_Grip_Cap") r.sharedMaterial = matGrip;
+                    else if (n == "TM_Boot") r.sharedMaterial = matRubber;
+                    else if (n == "TM_Shaft" || n == "TM_Trigger" || n.StartsWith("TZ_Screw") || n == "TZ_Collar" || n == "TZ_ShaftRing" || n == "TM_Connector" || n.StartsWith("TZ_ThumbWheel")) r.sharedMaterial = matTitanium;
+                    else if (n.StartsWith("TZ_Rib") || n == "TZ_BaseRing" || n == "TZ_BaseLabel") r.sharedMaterial = matCarbon;
+                    else if (n == "TM_Thumb_Green") r.sharedMaterial = matLedGreen;
+                    else if (n == "TM_Thumb_Warn") r.sharedMaterial = matLedAmber;
+                    else if (n.Contains("Glow") || n.Contains("Led") || n == "TZ_TriggerLine" || n == "TZ_TopDisplay" || n.StartsWith("TZ_TopBar")) r.sharedMaterial = matLedCyan;
+                    else if (n == "TM_HatSwitch") r.sharedMaterial = matButton;
+                    else if (n == "TM_Base" || n.StartsWith("TZ_Guard") || n.StartsWith("TZ_Side")) r.sharedMaterial = matGunmetal;
+                }
+            }
         }
 
         public static Transform FindDeep(Transform t, string name)
