@@ -384,7 +384,7 @@ namespace SpaceVR
             PurgeCooldownLeft = purgeCooldown;
             ReactorStability = Mathf.Min(100f, ReactorStability + purgeRestoreAmount);
             CoreTemperature = Mathf.Max(120f, CoreTemperature - 220f);
-            if (EngineAudio.Instance != null) EngineAudio.Instance.PlayRing();
+            if (EngineAudio.Instance != null) EngineAudio.Instance.PlayCoolantPurge();
             if (_malfunctions != null && _malfunctions.Active != ShipMalfunctions.Fault.None)
             {
                 _malfunctions.StartReboot();
@@ -426,6 +426,8 @@ namespace SpaceVR
             _dockProgress = 0f;
             _cockpitHidden = false;
             MissionStatusText = "СИЛОВОЙ ЗАХВАТ: ПОСАДКА НА ЭКЗО-ПЛАНЕТУ";
+            if (EngineAudio.Instance != null) EngineAudio.Instance.PlayTractorHum();
+            if (PlatformMotionCue.Instance != null) PlatformMotionCue.Instance.AddImpulse(-2.5f, 0f);
 
             if (ship != null)
             {

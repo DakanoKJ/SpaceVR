@@ -91,6 +91,12 @@ namespace SpaceVR
 
             if (ship.GetComponent<HolographicCourseHUD>() == null)
                 ship.gameObject.AddComponent<HolographicCourseHUD>();
+
+            if (FindAnyObjectByType<DistantPlanet>() == null)
+            {
+                var pGo = new GameObject("DistantPlanet");
+                pGo.AddComponent<DistantPlanet>();
+            }
         }
 
         private void EnsureSprite()
@@ -537,6 +543,10 @@ namespace SpaceVR
             bool dead = _dmg != null && _dmg.Destroyed;
             var m = ShipMalfunctions.Instance;
             float power = m != null ? m.Power : 1f;
+            if (_dmg != null && Time.time - _dmg.LastHitTime < 0.25f)
+            {
+                power *= Random.Range(0.25f, 0.9f); // лёгкий глитч-скачок питания экранов при ударе
+            }
 
             ApplyPower(_cgMain, power);
             ApplyPower(_cgLeft, power);

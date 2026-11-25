@@ -55,6 +55,7 @@ namespace SpaceVR
 
         private Vector3 _accLp, _rateLp;
         private float _kickPitch, _kickRoll;
+        private bool _prevBoost;
         private MotionTelemetrySender _sender;
 
         private void Awake()
@@ -84,6 +85,12 @@ namespace SpaceVR
 
         public void ToggleEmergencyStop() => emergencyStop = !emergencyStop;
 
+        public void AddImpulse(float pitchDeg, float rollDeg)
+        {
+            _kickPitch = Mathf.Clamp(_kickPitch + pitchDeg, -10f, 10f);
+            _kickRoll = Mathf.Clamp(_kickRoll + rollDeg, -10f, 10f);
+        }
+
         private void OnCollided(float deltaV, Vector3 localDir)
         {
             // удар — короткий рывок кресла против направления удара
@@ -97,6 +104,12 @@ namespace SpaceVR
             if (kb != null && kb[emergencyKey].wasPressedThisFrame) ToggleEmergencyStop();
             if (ship == null) return;
             float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+
+            if (ship.Boost && !_prevBoost && ship.Throttle > 0.1f)
+            {
+                AddImpulse(3.2f, 0f); // толчок кресла назад при старте форсажа
+            }
+            _prevBoost = ship.Boost;
 
             // Сглаженные ускорения (x — вправо, z — вперёд) и угловые скорости (x — тангаж, z — крен)
             _accLp = Vector3.Lerp(_accLp, ship.LocalAcceleration, 1f - Mathf.Exp(-dt / Mathf.Max(0.01f, accelSmoothing)));
