@@ -77,7 +77,7 @@ namespace SpaceVR
             if (type == LightType.Spot) { l.spotAngle = angle; l.innerSpotAngle = angle * 0.4f; }
             l.shadows = shadows ? LightShadows.Soft : LightShadows.None;
             if (shadows) { l.shadowStrength = 0.75f; l.shadowNearPlane = 0.05f; }
-            l.renderMode = LightRenderMode.ForcePixel;
+            l.renderMode = (!dynamicTint || shadows) ? LightRenderMode.ForcePixel : LightRenderMode.Auto;
             var lamp = new Lamp { l = l, baseI = intensity, baseC = c, dynamicTint = dynamicTint };
             _lamps.Add(lamp);
             return lamp;
