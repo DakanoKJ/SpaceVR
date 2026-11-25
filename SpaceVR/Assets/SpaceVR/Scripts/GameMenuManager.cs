@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
+using TMPro;
 
 namespace SpaceVR
 {
@@ -28,6 +29,9 @@ namespace SpaceVR
 
         // Ссылки на системы игры
         private ThrustMasterInput _thrustmaster;
+        private MozaShipInput _moza;
+        private PlatformMotionCue _platform;
+        private EngineAudio _audio;
         private ShipMalfunctions _malfunctions;
         private CockpitLighting _lighting;
         private ReactorDeliveryMission _reactorMission;
@@ -43,16 +47,23 @@ namespace SpaceVR
         private GameObject _debriefingPanelGo;
 
         // Детали Debriefing
-        private Text _debriefTitle;
-        private Text _debriefStats;
-        private Text _debriefRank;
+        private TextMeshProUGUI _debriefTitle;
+        private TextMeshProUGUI _debriefStats;
+        private TextMeshProUGUI _debriefRank;
 
         // Детали настроек
-        private Text _txtInvertPitch;
-        private Text _txtSens;
-        private Text _txtDeadzone;
-        private Text _txtFaults;
-        private Text _txtBrightness;
+        private TextMeshProUGUI _txtInvertPitch;
+        private TextMeshProUGUI _txtInvertRoll;
+        private TextMeshProUGUI _txtInvertYaw;
+        private TextMeshProUGUI _txtSens;
+        private TextMeshProUGUI _txtDeadzone;
+        private TextMeshProUGUI _txt4DofInt;
+        private TextMeshProUGUI _txt4DofInvP;
+        private TextMeshProUGUI _txt4DofInvR;
+        private TextMeshProUGUI _txtAudioVol;
+        private TextMeshProUGUI _txtFaults;
+        private TextMeshProUGUI _txtBrightness;
+        private TextMeshProUGUI _txtLiveMonitor;
 
         // Цвета темы (тускло-белая sci-fi стилистика)
         private readonly Color _colWhite = new Color(0.88f, 0.91f, 0.95f);
@@ -63,12 +74,12 @@ namespace SpaceVR
         private readonly Color _colBg = new Color(0.04f, 0.06f, 0.09f, 0.92f);
         private readonly Color _colBtnBg = new Color(0.12f, 0.16f, 0.22f, 0.95f);
 
-        private Font _uiFont;
+        private TMP_FontAsset _tmpFont;
 
         private void Awake()
         {
             Instance = this;
-            _uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _tmpFont = CockpitHUD.GetTMPFont();
             if (ship == null) ship = FindAnyObjectByType<ShipFlightController>();
         }
 
@@ -81,11 +92,15 @@ namespace SpaceVR
         {
             if (ship == null) ship = FindAnyObjectByType<ShipFlightController>();
             _thrustmaster = FindAnyObjectByType<ThrustMasterInput>();
+            _moza = FindAnyObjectByType<MozaShipInput>();
+            _platform = FindAnyObjectByType<PlatformMotionCue>();
+            _audio = FindAnyObjectByType<EngineAudio>();
             _malfunctions = FindAnyObjectByType<ShipMalfunctions>();
             _lighting = FindAnyObjectByType<CockpitLighting>();
             _reactorMission = FindAnyObjectByType<ReactorDeliveryMission>();
             _ringCourse = FindAnyObjectByType<RingCourse>();
 
+            LoadSettings();
             BuildMenuUI();
 
             if (showMenuAtStart)
@@ -115,6 +130,12 @@ namespace SpaceVR
                 {
                     CloseAll();
                 }
+            }
+
+            // Живой монитор калибровки осей на экране настроек
+            if (CurrentState == MenuState.Settings && _txtLiveMonitor != null)
+            {
+                UpdateLiveMonitor();
             }
 
             // Быстрый рестарт на экране концовки по пробелу
@@ -266,38 +287,85 @@ namespace SpaceVR
         }
 
         // =========================================================================
-        // ПЕРЕКЛЮЧАТЕЛИ НАСТРОЕК
+        // ПЕРЕКЛЮЧАТЕЛИ НАСТРОЕК И КАЛИБРОВКА (С СОХРАНЕНИЕМ В PLAYERPREFS)
         // =========================================================================
 
         public void ToggleInvertPitch()
         {
             if (_thrustmaster != null) _thrustmaster.invertPitch = !_thrustmaster.invertPitch;
-            UpdateSettingsLabels();
+            SaveSettings(); UpdateSettingsLabels();
+        }
+
+        public void ToggleInvertRoll()
+        {
+            if (_thrustmaster != null) _thrustmaster.invertRoll = !_thrustmaster.invertRoll;
+            SaveSettings(); UpdateSettingsLabels();
+        }
+
+        public void ToggleInvertYaw()
+        {
+            if (_thrustmaster != null) _thrustmaster.invertYaw = !_thrustmaster.invertYaw;
+            SaveSettings(); UpdateSettingsLabels();
         }
 
         public void CycleSensitivity()
         {
             if (_thrustmaster == null) return;
-            if (_thrustmaster.pitchSensitivity < 0.9f) _thrustmaster.pitchSensitivity = 1.0f;
-            else if (_thrustmaster.pitchSensitivity < 1.4f) _thrustmaster.pitchSensitivity = 1.5f;
+            if (_thrustmaster.pitchSensitivity < 0.85f) _thrustmaster.pitchSensitivity = 1.0f;
+            else if (_thrustmaster.pitchSensitivity < 1.2f) _thrustmaster.pitchSensitivity = 1.3f;
+            else if (_thrustmaster.pitchSensitivity < 1.5f) _thrustmaster.pitchSensitivity = 1.6f;
             else _thrustmaster.pitchSensitivity = 0.7f;
             _thrustmaster.rollSensitivity = _thrustmaster.pitchSensitivity;
-            UpdateSettingsLabels();
+            _thrustmaster.yawSensitivity = _thrustmaster.pitchSensitivity;
+            SaveSettings(); UpdateSettingsLabels();
         }
 
         public void CycleDeadzone()
         {
             if (_thrustmaster == null) return;
-            if (_thrustmaster.deadzone < 0.035f) _thrustmaster.deadzone = 0.05f;
-            else if (_thrustmaster.deadzone < 0.075f) _thrustmaster.deadzone = 0.10f;
+            if (_thrustmaster.deadzone < 0.03f) _thrustmaster.deadzone = 0.04f;
+            else if (_thrustmaster.deadzone < 0.06f) _thrustmaster.deadzone = 0.08f;
+            else if (_thrustmaster.deadzone < 0.10f) _thrustmaster.deadzone = 0.12f;
             else _thrustmaster.deadzone = 0.02f;
-            UpdateSettingsLabels();
+            SaveSettings(); UpdateSettingsLabels();
+        }
+
+        public void Cycle4DofIntensity()
+        {
+            if (_platform == null) return;
+            if (_platform.intensity < 0.1f) _platform.intensity = 0.35f;
+            else if (_platform.intensity < 0.55f) _platform.intensity = 0.70f;
+            else if (_platform.intensity < 0.85f) _platform.intensity = 1.00f;
+            else _platform.intensity = 0.0f;
+            SaveSettings(); UpdateSettingsLabels();
+        }
+
+        public void Toggle4DofInvertPitch()
+        {
+            if (_platform != null) _platform.invertPitch = !_platform.invertPitch;
+            SaveSettings(); UpdateSettingsLabels();
+        }
+
+        public void Toggle4DofInvertRoll()
+        {
+            if (_platform != null) _platform.invertRoll = !_platform.invertRoll;
+            SaveSettings(); UpdateSettingsLabels();
+        }
+
+        public void CycleAudioVolume()
+        {
+            if (_audio == null) return;
+            if (_audio.masterVolume < 0.1f) _audio.masterVolume = 0.4f;
+            else if (_audio.masterVolume < 0.6f) _audio.masterVolume = 0.8f;
+            else if (_audio.masterVolume < 0.9f) _audio.masterVolume = 1.0f;
+            else _audio.masterVolume = 0.0f;
+            SaveSettings(); UpdateSettingsLabels();
         }
 
         public void ToggleFaults()
         {
             if (_malfunctions != null) _malfunctions.randomFaults = !_malfunctions.randomFaults;
-            UpdateSettingsLabels();
+            SaveSettings(); UpdateSettingsLabels();
         }
 
         public void CycleBrightness()
@@ -306,7 +374,79 @@ namespace SpaceVR
             if (_lighting.brightness < 0.7f) _lighting.brightness = 1.0f;
             else if (_lighting.brightness < 1.3f) _lighting.brightness = 1.6f;
             else _lighting.brightness = 0.5f;
+            SaveSettings(); UpdateSettingsLabels();
+        }
+
+        public void ResetCalibrationDefaults()
+        {
+            if (_thrustmaster != null)
+            {
+                _thrustmaster.invertPitch = false;
+                _thrustmaster.invertRoll = false;
+                _thrustmaster.invertYaw = false;
+                _thrustmaster.pitchSensitivity = 1.0f;
+                _thrustmaster.rollSensitivity = 1.0f;
+                _thrustmaster.yawSensitivity = 1.0f;
+                _thrustmaster.deadzone = 0.04f;
+            }
+            if (_platform != null)
+            {
+                _platform.intensity = 0.7f;
+                _platform.invertPitch = false;
+                _platform.invertRoll = false;
+            }
+            if (_audio != null) _audio.masterVolume = 0.8f;
+            if (_malfunctions != null) _malfunctions.randomFaults = true;
+            if (_lighting != null) _lighting.brightness = 1.0f;
+            SaveSettings();
             UpdateSettingsLabels();
+        }
+
+        private void LoadSettings()
+        {
+            if (_thrustmaster != null)
+            {
+                _thrustmaster.invertPitch = PlayerPrefs.GetInt("SV_InvertPitch", _thrustmaster.invertPitch ? 1 : 0) == 1;
+                _thrustmaster.invertRoll = PlayerPrefs.GetInt("SV_InvertRoll", _thrustmaster.invertRoll ? 1 : 0) == 1;
+                _thrustmaster.invertYaw = PlayerPrefs.GetInt("SV_InvertYaw", _thrustmaster.invertYaw ? 1 : 0) == 1;
+                float s = PlayerPrefs.GetFloat("SV_TmSens", _thrustmaster.pitchSensitivity);
+                _thrustmaster.pitchSensitivity = _thrustmaster.rollSensitivity = _thrustmaster.yawSensitivity = s;
+                _thrustmaster.deadzone = PlayerPrefs.GetFloat("SV_TmDeadzone", _thrustmaster.deadzone);
+            }
+            if (_platform != null)
+            {
+                _platform.intensity = PlayerPrefs.GetFloat("SV_4DofIntensity", _platform.intensity);
+                _platform.invertPitch = PlayerPrefs.GetInt("SV_4DofInvertPitch", _platform.invertPitch ? 1 : 0) == 1;
+                _platform.invertRoll = PlayerPrefs.GetInt("SV_4DofInvertRoll", _platform.invertRoll ? 1 : 0) == 1;
+            }
+            if (_audio != null)
+                _audio.masterVolume = PlayerPrefs.GetFloat("SV_MasterVol", _audio.masterVolume);
+            if (_malfunctions != null)
+                _malfunctions.randomFaults = PlayerPrefs.GetInt("SV_Faults", _malfunctions.randomFaults ? 1 : 0) == 1;
+            if (_lighting != null)
+                _lighting.brightness = PlayerPrefs.GetFloat("SV_Brightness", _lighting.brightness);
+        }
+
+        private void SaveSettings()
+        {
+            if (_thrustmaster != null)
+            {
+                PlayerPrefs.SetInt("SV_InvertPitch", _thrustmaster.invertPitch ? 1 : 0);
+                PlayerPrefs.SetInt("SV_InvertRoll", _thrustmaster.invertRoll ? 1 : 0);
+                PlayerPrefs.SetInt("SV_InvertYaw", _thrustmaster.invertYaw ? 1 : 0);
+                PlayerPrefs.SetFloat("SV_TmSens", _thrustmaster.pitchSensitivity);
+                PlayerPrefs.SetFloat("SV_TmDeadzone", _thrustmaster.deadzone);
+            }
+            if (_platform != null)
+            {
+                PlayerPrefs.SetFloat("SV_4DofIntensity", _platform.intensity);
+                PlayerPrefs.SetInt("SV_4DofInvertPitch", _platform.invertPitch ? 1 : 0);
+                PlayerPrefs.SetInt("SV_4DofInvertRoll", _platform.invertRoll ? 1 : 0);
+            }
+            if (_audio != null) PlayerPrefs.SetFloat("SV_MasterVol", _audio.masterVolume);
+            if (_malfunctions != null) PlayerPrefs.SetInt("SV_Faults", _malfunctions.randomFaults ? 1 : 0);
+            if (_lighting != null) PlayerPrefs.SetFloat("SV_Brightness", _lighting.brightness);
+            PlayerPrefs.Save();
         }
 
         public void RecenterVR()
@@ -315,22 +455,50 @@ namespace SpaceVR
             if (ship != null) ship.ResetOrientation();
         }
 
+        private void UpdateLiveMonitor()
+        {
+            string dev = InputManager.GetCurrentDevice();
+            float p = 0f, r = 0f, y = 0f, thr = 0f;
+            if (dev == "THRUSTMASTER" && _thrustmaster != null)
+            {
+                p = _thrustmaster.pitch; r = _thrustmaster.roll; y = _thrustmaster.yaw; thr = _thrustmaster.ThrottlePedal;
+            }
+            else if (dev == "MOZA" && _moza != null)
+            {
+                p = _moza.pitch; r = _moza.roll; y = _moza.yaw; thr = _moza.ThrottlePedal;
+            }
+            else if (ship != null)
+            {
+                p = ship.Pitch; r = ship.Roll; y = ship.Yaw; thr = ship.Throttle;
+            }
+            _txtLiveMonitor.text = $"АКТИВНОЕ УСТРОЙСТВО: <color=#26D6FF>{dev}</color>   |   ТАНГ: {p:+0.00;-0.00; 0.00}   КРЕН: {r:+0.00;-0.00; 0.00}   РЫСК: {y:+0.00;-0.00; 0.00}   ТЯГА: {Mathf.RoundToInt(thr * 100f)}%";
+        }
+
         private void UpdateSettingsLabels()
         {
             if (_txtInvertPitch != null && _thrustmaster != null)
-                _txtInvertPitch.text = $"ИНВЕРСИЯ ТАНГАЖА: <b>{(_thrustmaster.invertPitch ? "<color=#FFCC00>ВКЛ</color>" : "ВЫКЛ")}</b>";
-
+                _txtInvertPitch.text = $"ИНВ. ТАНГАЖА: {(_thrustmaster.invertPitch ? "<color=#FFCC00>ВКЛ</color>" : "ВЫКЛ")}";
+            if (_txtInvertRoll != null && _thrustmaster != null)
+                _txtInvertRoll.text = $"ИНВ. КРЕНА: {(_thrustmaster.invertRoll ? "<color=#FFCC00>ВКЛ</color>" : "ВЫКЛ")}";
+            if (_txtInvertYaw != null && _thrustmaster != null)
+                _txtInvertYaw.text = $"ИНВ. РЫСКАНИЯ: {(_thrustmaster.invertYaw ? "<color=#FFCC00>ВКЛ</color>" : "ВЫКЛ")}";
             if (_txtSens != null && _thrustmaster != null)
-                _txtSens.text = $"ЧУВСТВИТЕЛЬНОСТЬ: <b>{_thrustmaster.pitchSensitivity:0.0}x</b>";
-
+                _txtSens.text = $"ЧУВСТВИТЕЛЬНОСТЬ: {_thrustmaster.pitchSensitivity:0.0}x";
             if (_txtDeadzone != null && _thrustmaster != null)
-                _txtDeadzone.text = $"МЕРТВАЯ ЗОНА СТИКА: <b>{_thrustmaster.deadzone:0.00}</b>";
+                _txtDeadzone.text = $"МЁРТВАЯ ЗОНА: {_thrustmaster.deadzone:0.00}";
 
+            if (_txt4DofInt != null && _platform != null)
+                _txt4DofInt.text = $"4DOF КРЕСЛО: {(_platform.intensity <= 0.01f ? "<color=#888888>ВЫКЛ</color>" : $"<color=#32FF66>{Mathf.RoundToInt(_platform.intensity * 100f)}%</color>")}";
+            if (_txt4DofInvP != null && _platform != null)
+                _txt4DofInvP.text = $"4DOF ИНВ. ТАНГ: {(_platform.invertPitch ? "<color=#FFCC00>ВКЛ</color>" : "ВЫКЛ")}";
+            if (_txt4DofInvR != null && _platform != null)
+                _txt4DofInvR.text = $"4DOF ИНВ. КРЕН: {(_platform.invertRoll ? "<color=#FFCC00>ВКЛ</color>" : "ВЫКЛ")}";
+            if (_txtAudioVol != null && _audio != null)
+                _txtAudioVol.text = $"ГРОМКОСТЬ ЗВУКА: {Mathf.RoundToInt(_audio.masterVolume * 100f)}%";
             if (_txtFaults != null && _malfunctions != null)
-                _txtFaults.text = $"СЛУЧАЙНЫЕ ПОЛОМКИ: <b>{(_malfunctions.randomFaults ? "<color=#FF4444>ВКЛ</color>" : "ВЫКЛ")}</b>";
-
+                _txtFaults.text = $"ПОЛОМКИ: {(_malfunctions.randomFaults ? "<color=#FF5555>ВКЛ</color>" : "ВЫКЛ")}";
             if (_txtBrightness != null && _lighting != null)
-                _txtBrightness.text = $"ЯРКОСТЬ КАБИНЫ: <b>{_lighting.brightness:0.0}x</b>";
+                _txtBrightness.text = $"ЯРКОСТЬ КАБИНЫ: {_lighting.brightness:0.0}x";
         }
 
         public void PositionCanvasInFrontOfPilot()
@@ -445,29 +613,66 @@ namespace SpaceVR
             _settingsPanelGo = CreateEmpty("Panel_Settings", _panelRoot);
             var pRt = _settingsPanelGo.GetComponent<RectTransform>();
 
-            CreateText("SettingsTitle", pRt, new Vector2(0f, 240f), new Vector2(800f, 60f),
-                "<b><size=34>НАСТРОЙКИ СИМУЛЯЦИИ</size></b>", 28, TextAnchor.MiddleCenter, _colWhite);
+            CreateText("SettingsTitle", pRt, new Vector2(0f, 255f), new Vector2(820f, 52f),
+                "<b><size=32>КАЛИБРОВКА И НАСТРОЙКИ</size></b>", 28, TextAnchor.MiddleCenter, _colWhite);
 
-            _txtInvertPitch = CreateButton("Btn_Invert", pRt, new Vector2(0f, 150f), new Vector2(620f, 55f),
-                "ИНВЕРСИЯ ТАНГАЖА: ВЫКЛ", ToggleInvertPitch).GetComponentInChildren<Text>();
+            // Заголовки колонок
+            CreateText("ColLeft", pRt, new Vector2(-215f, 205f), new Vector2(390f, 32f),
+                "<color=#26D6FF><b>ШТУРВАЛ / УПРАВЛЕНИЕ</b></color>", 18, TextAnchor.MiddleCenter, _colAccent);
+            CreateText("ColRight", pRt, new Vector2(215f, 205f), new Vector2(390f, 32f),
+                "<color=#26D6FF><b>4DOF ПЛАТФОРМА & СИСТЕМЫ</b></color>", 18, TextAnchor.MiddleCenter, _colAccent);
 
-            _txtSens = CreateButton("Btn_Sens", pRt, new Vector2(0f, 85f), new Vector2(620f, 55f),
-                "ЧУВСТВИТЕЛЬНОСТЬ: 1.0x", CycleSensitivity).GetComponentInChildren<Text>();
+            // Левая колонка: Thrustmaster / Управление
+            _txtInvertPitch = CreateButton("Btn_InvertPitch", pRt, new Vector2(-215f, 155f), new Vector2(390f, 46f),
+                "ИНВ. ТАНГАЖА: ВЫКЛ", ToggleInvertPitch, 18).GetComponentInChildren<TextMeshProUGUI>();
 
-            _txtDeadzone = CreateButton("Btn_Deadzone", pRt, new Vector2(0f, 20f), new Vector2(620f, 55f),
-                "МЕРТВАЯ ЗОНА СТИКА: 0.04", CycleDeadzone).GetComponentInChildren<Text>();
+            _txtInvertRoll = CreateButton("Btn_InvertRoll", pRt, new Vector2(-215f, 100f), new Vector2(390f, 46f),
+                "ИНВ. КРЕНА: ВЫКЛ", ToggleInvertRoll, 18).GetComponentInChildren<TextMeshProUGUI>();
 
-            _txtFaults = CreateButton("Btn_Faults", pRt, new Vector2(0f, -45f), new Vector2(620f, 55f),
-                "СЛУЧАЙНЫЕ ПОЛОМКИ: ВЫКЛ", ToggleFaults).GetComponentInChildren<Text>();
+            _txtInvertYaw = CreateButton("Btn_InvertYaw", pRt, new Vector2(-215f, 45f), new Vector2(390f, 46f),
+                "ИНВ. РЫСКАНИЯ: ВЫКЛ", ToggleInvertYaw, 18).GetComponentInChildren<TextMeshProUGUI>();
 
-            _txtBrightness = CreateButton("Btn_Bright", pRt, new Vector2(0f, -110f), new Vector2(620f, 55f),
-                "ЯРКОСТЬ КАБИНЫ: 1.0x", CycleBrightness).GetComponentInChildren<Text>();
+            _txtSens = CreateButton("Btn_Sens", pRt, new Vector2(-215f, -10f), new Vector2(390f, 46f),
+                "ЧУВСТВИТЕЛЬНОСТЬ: 1.0x", CycleSensitivity, 18).GetComponentInChildren<TextMeshProUGUI>();
 
-            CreateButton("Btn_Recenter", pRt, new Vector2(0f, -175f), new Vector2(620f, 55f),
-                "<b>СБРОСИТЬ ВИД ШЛЕМА (RECENTER VR)</b>", RecenterVR);
+            _txtDeadzone = CreateButton("Btn_Deadzone", pRt, new Vector2(-215f, -65f), new Vector2(390f, 46f),
+                "МЁРТВАЯ ЗОНА: 0.04", CycleDeadzone, 18).GetComponentInChildren<TextMeshProUGUI>();
 
-            CreateButton("Btn_Back", pRt, new Vector2(0f, -245f), new Vector2(350f, 50f),
-                "<b>< НАЗАД В МЕНЮ</b>", OpenMainMenu);
+            // Правая колонка: 4DOF + Звук + Системы
+            _txt4DofInt = CreateButton("Btn_4DofInt", pRt, new Vector2(215f, 155f), new Vector2(390f, 46f),
+                "4DOF КРЕСЛО: 70%", Cycle4DofIntensity, 18).GetComponentInChildren<TextMeshProUGUI>();
+
+            _txt4DofInvP = CreateButton("Btn_4DofInvP", pRt, new Vector2(215f, 100f), new Vector2(390f, 46f),
+                "4DOF ИНВ. ТАНГ: ВЫКЛ", Toggle4DofInvertPitch, 18).GetComponentInChildren<TextMeshProUGUI>();
+
+            _txt4DofInvR = CreateButton("Btn_4DofInvR", pRt, new Vector2(215f, 45f), new Vector2(390f, 46f),
+                "4DOF ИНВ. КРЕН: ВЫКЛ", Toggle4DofInvertRoll, 18).GetComponentInChildren<TextMeshProUGUI>();
+
+            _txtAudioVol = CreateButton("Btn_AudioVol", pRt, new Vector2(215f, -10f), new Vector2(390f, 46f),
+                "ГРОМКОСТЬ ЗВУКА: 80%", CycleAudioVolume, 18).GetComponentInChildren<TextMeshProUGUI>();
+
+            _txtFaults = CreateButton("Btn_Faults", pRt, new Vector2(215f, -65f), new Vector2(190f, 46f),
+                "ПОЛОМКИ: ВЫКЛ", ToggleFaults, 16).GetComponentInChildren<TextMeshProUGUI>();
+            // Смещаем левее и ставим яркость рядом
+            _txtFaults.transform.parent.GetComponent<RectTransform>().anchoredPosition = new Vector2(117f, -65f);
+
+            _txtBrightness = CreateButton("Btn_Bright", pRt, new Vector2(313f, -65f), new Vector2(190f, 46f),
+                "ЯРКОСТЬ: 1.0x", CycleBrightness, 16).GetComponentInChildren<TextMeshProUGUI>();
+
+            // Живой монитор осей (Live Calibration Monitor)
+            CreateImage("MonitorBg", pRt, new Vector2(0f, -135f), new Vector2(820f, 52f), new Color(0.02f, 0.05f, 0.08f, 0.95f));
+            _txtLiveMonitor = CreateText("LiveMonitor", pRt, new Vector2(0f, -135f), new Vector2(800f, 46f),
+                "АКТИВНОЕ УСТРОЙСТВО: ---", 18, TextAnchor.MiddleCenter, _colWhite);
+
+            // Нижний ряд кнопок
+            CreateButton("Btn_Recenter", pRt, new Vector2(-280f, -215f), new Vector2(260f, 50f),
+                "<b>ЦЕНТР VR</b>", RecenterVR, 18);
+
+            CreateButton("Btn_ResetCal", pRt, new Vector2(0f, -215f), new Vector2(260f, 50f),
+                "<color=#FFCC66><b>СБРОСИТЬ</b></color>", ResetCalibrationDefaults, 18);
+
+            CreateButton("Btn_Back", pRt, new Vector2(280f, -215f), new Vector2(260f, 50f),
+                "<b>< НАЗАД</b>", OpenMainMenu, 18);
         }
 
         private void BuildDebriefingPanel()
@@ -517,24 +722,25 @@ namespace SpaceVR
             return go;
         }
 
-        private Text CreateText(string name, RectTransform parent, Vector2 pos, Vector2 size, string text, int fontSize, TextAnchor anchor, Color color)
+        private TextMeshProUGUI CreateText(string name, RectTransform parent, Vector2 pos, Vector2 size, string text, int fontSize, TextAnchor anchor, Color color)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Text));
+            var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
             var rt = go.GetComponent<RectTransform>();
             rt.SetParent(parent, false);
             rt.anchoredPosition = pos;
             rt.sizeDelta = size;
-            var t = go.GetComponent<Text>();
-            t.font = _uiFont;
+            var t = go.GetComponent<TextMeshProUGUI>();
+            if (_tmpFont != null) t.font = _tmpFont;
             t.text = text;
             t.fontSize = fontSize;
-            t.alignment = anchor;
+            t.alignment = anchor == TextAnchor.MiddleLeft ? TextAlignmentOptions.Left : TextAlignmentOptions.Center;
             t.color = color;
-            t.supportRichText = true;
+            t.richText = true;
+            t.raycastTarget = false;
             return t;
         }
 
-        private GameObject CreateButton(string name, RectTransform parent, Vector2 pos, Vector2 size, string text, UnityEngine.Events.UnityAction onClick)
+        private GameObject CreateButton(string name, RectTransform parent, Vector2 pos, Vector2 size, string text, UnityEngine.Events.UnityAction onClick, int fontSize = 22)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
             var rt = go.GetComponent<RectTransform>();
@@ -554,19 +760,20 @@ namespace SpaceVR
             btn.onClick.AddListener(onClick);
 
             // Текст внутри кнопки
-            var tgo = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            var tgo = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
             var trt = tgo.GetComponent<RectTransform>();
             trt.SetParent(rt, false);
             trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
             trt.offsetMin = Vector2.zero; trt.offsetMax = Vector2.zero;
 
-            var t = tgo.GetComponent<Text>();
-            t.font = _uiFont;
+            var t = tgo.GetComponent<TextMeshProUGUI>();
+            if (_tmpFont != null) t.font = _tmpFont;
             t.text = text;
-            t.fontSize = 22;
-            t.alignment = TextAnchor.MiddleCenter;
+            t.fontSize = fontSize;
+            t.alignment = TextAlignmentOptions.Center;
             t.color = _colWhite;
-            t.supportRichText = true;
+            t.richText = true;
+            t.raycastTarget = false;
 
             return go;
         }
