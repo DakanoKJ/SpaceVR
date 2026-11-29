@@ -12,8 +12,10 @@ namespace SpaceVR.Editor
         [MenuItem("SpaceVR/Собрать Windows VR (Development)")]
         public static void BuildWindowsVR()
         {
+            HelixStationImporter.Prepare();
+            ConfigureAudio();
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;
-            string outputPath = Path.GetFullPath(Path.Combine(projectRoot, "..", "Build", "Windows", "SpaceVR.exe"));
+            string outputPath = Path.Combine(projectRoot, "Build", "Windows", "SpaceVR.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(outputPath));
 
             var options = new BuildPlayerOptions
@@ -29,6 +31,30 @@ namespace SpaceVR.Editor
                 throw new BuildFailedException($"Сборка SpaceVR не удалась: {report.summary.result}, ошибок: {report.summary.totalErrors}");
 
             Debug.Log($"[SpaceVR] Windows VR Development build готов: {outputPath}");
+        }
+
+        private static void ConfigureAudio()
+        {
+            const string audioFolder = "Assets/SpaceVR/Resources/SpaceVR/Audio";
+            string[] guids = AssetDatabase.FindAssets("t:AudioClip", new[] { audioFolder });
+            foreach (string guid in guids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                var importer = AssetImporter.GetAtPath(path) as AudioImporter;
+                if (importer == null) continue;
+
+                importer.forceToMono = true;
+                importer.loadInBackground = false;
+                var settings = importer.defaultSampleSettings;
+                settings.preloadAudioData = true;
+                settings.loadType = AudioClipLoadType.DecompressOnLoad;
+                settings.compressionFormat = AudioCompressionFormat.Vorbis;
+                settings.quality = 0.7f;
+                settings.sampleRateSetting = AudioSampleRateSetting.PreserveSampleRate;
+                importer.defaultSampleSettings = settings;
+                importer.SaveAndReimport();
+            }
+            Debug.Log($"[SpaceVR] Настроено CC0-аудиоклипов: {guids.Length} (mono, Vorbis 0.7, Decompress On Load).");
         }
     }
 }

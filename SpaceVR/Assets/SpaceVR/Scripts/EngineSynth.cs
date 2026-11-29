@@ -100,10 +100,9 @@ namespace SpaceVR
                 float whine = (Mathf.Sin((float)(_phW1 * 6.283)) + 0.6f * Mathf.Sin((float)(_phW2 * 6.283))) * 0.5f;
                 whine *= whineVol * 0.12f * (0.3f + 0.7f * _rpm) * _on;
 
-                // ---------- дребезг обшивки ----------
-                float rattleRate = (6f + 30f * _rpm) * (0.3f + sh + dmg);
-                float imp = Rnd() < rattleRate * dt ? Rnd2() : 0f;
-                float rat = (_rattle.Tick(imp) * 0.06f + _clank.Tick(Rnd() < rattleRate * 0.3f * dt ? Rnd2() : 0f) * 0.03f) * (0.4f + _rpm);
+                // Постоянный дребезг обшивки отключён: случайные щелчки звучали как счётчик Гейгера.
+                // Отдельные скрипы при повреждениях и звуки столкновений остаются.
+                float rat = 0f;
 
                 // ---------- форсаж: низкий рёв + треск ----------
                 float roar = Lp(ref _lpRoar, Rnd2(), K(320f));

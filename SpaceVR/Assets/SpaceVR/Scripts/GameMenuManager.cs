@@ -85,6 +85,15 @@ namespace SpaceVR
         private bool _prevSubmit;
         private bool _prevCancel;
 
+        private const float MenuScale = 0.0006f;
+        private const float MenuDistance = 0.60f;
+        private const float MenuCurveRadius = 0.60f;
+        private const float MenuFollowSharpness = 7f;
+        private Vector3 _canvasTargetPosition;
+        private Quaternion _canvasTargetRotation;
+        private bool _canvasPoseInitialized;
+        private bool _snapCanvasPose = true;
+
         private void Awake()
         {
             Instance = this;
@@ -128,6 +137,11 @@ namespace SpaceVR
 
             if (CurrentState == MenuState.Settings && _txtLiveMonitor != null)
                 UpdateLiveMonitor();
+        }
+
+        private void LateUpdate()
+        {
+            UpdateCanvasFollow();
         }
 
         private void UpdateMenuInput()
@@ -212,6 +226,7 @@ namespace SpaceVR
 
         private void HandleCancel()
         {
+            if (_audio != null) _audio.PlayUiBack();
             switch (CurrentState)
             {
                 case MenuState.Hidden:
@@ -598,35 +613,49 @@ namespace SpaceVR
             if (_canvasGo == null) BuildMenuUI();
             if (_canvasGo == null) return;
 
+            // Меню живёт в мировом пространстве и не привязано жёстко к кабине или камере.
+            _canvasGo.transform.SetParent(null, false);
+            _canvasGo.transform.localScale = Vector3.one * MenuScale;
+            var canvas = _canvasGo.GetComponent<Canvas>();
+            if (canvas != null) canvas.worldCamera = Camera.main;
+            _snapCanvasPose = true;
+            UpdateCanvasFollow();
+        }
+
+        private void UpdateCanvasFollow()
+        {
+            if (_canvasGo == null) return;
+
             var cam = Camera.main;
+            Transform view = cam != null ? cam.transform : null;
+            if (view == null && ship != null)
+                view = CockpitControlsAnimator.FindDeep(ship.transform, "PILOT_EyePoint");
+            if (view == null && ship != null) view = ship.transform;
+            if (view == null) return;
+
+            Vector3 menuOffset = new Vector3(0f, 0.12f, MenuDistance);
+            _canvasTargetPosition = view.position + view.rotation * menuOffset;
+            _canvasTargetRotation = view.rotation;
             if (cam != null)
             {
-                // Привязываем напрямую к камере пилота в VR!
-                // Это гарантирует:
-                // 1. Экран никогда не отстает в пространстве при движении корабля.
-                // 2. Экран всегда прямо перед глазами на комфортной дистанции 1.10м.
-                // 3. Экран никогда не переворачивается (localRotation = identity).
-                _canvasGo.transform.SetParent(cam.transform, false);
-                _canvasGo.transform.localPosition = new Vector3(0f, -0.04f, 1.10f);
-                _canvasGo.transform.localRotation = Quaternion.identity;
-                _canvasGo.transform.localScale = Vector3.one * 0.0016f;
-
                 var canvas = _canvasGo.GetComponent<Canvas>();
                 if (canvas != null) canvas.worldCamera = cam;
             }
-            else
+
+            if (!_canvasPoseInitialized || _snapCanvasPose)
             {
-                // Fallback для режима без VR
-                Transform headT = ship != null ? CockpitControlsAnimator.FindDeep(ship.transform, "PILOT_EyePoint") : null;
-                Transform rootT = headT != null ? headT : (ship != null ? ship.transform : null);
-                if (rootT != null)
-                {
-                    _canvasGo.transform.SetParent(rootT, false);
-                    _canvasGo.transform.localPosition = new Vector3(0f, 0f, 1.10f);
-                    _canvasGo.transform.localRotation = Quaternion.identity;
-                    _canvasGo.transform.localScale = Vector3.one * 0.0016f;
-                }
+                _canvasGo.transform.SetPositionAndRotation(_canvasTargetPosition, _canvasTargetRotation);
+                _canvasPoseInitialized = true;
+                _snapCanvasPose = false;
+                return;
             }
+
+            // Плавен только поворот. Позиция рассчитывается от текущей точки глаз,
+            // поэтому движение корабля не оставляет меню за границей кабины.
+            float blend = 1f - Mathf.Exp(-MenuFollowSharpness * Time.unscaledDeltaTime);
+            Quaternion smoothRotation = Quaternion.Slerp(_canvasGo.transform.rotation, _canvasTargetRotation, blend);
+            Vector3 smoothPosition = view.position + smoothRotation * menuOffset;
+            _canvasGo.transform.SetPositionAndRotation(smoothPosition, smoothRotation);
         }
 
         private void SetCanvasActive(bool on)
@@ -670,6 +699,7 @@ namespace SpaceVR
             if (_navButtons.Count == 0 || EventSystem.current == null) return;
             _navIndex = (_navIndex + direction + _navButtons.Count) % _navButtons.Count;
             EventSystem.current.SetSelectedGameObject(_navButtons[_navIndex].gameObject);
+            if (_audio != null) _audio.PlayUiMove();
         }
 
         private void SubmitSelection()
@@ -684,6 +714,7 @@ namespace SpaceVR
             EnsureEventSystem();
 
             _canvasGo = new GameObject("SpaceVR_Menu_Canvas");
+            _canvasPoseInitialized = false;
 
             var canvas = _canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
@@ -693,7 +724,7 @@ namespace SpaceVR
 
             var rt = _canvasGo.GetComponent<RectTransform>();
             rt.sizeDelta = new Vector2(900f, 620f);
-            rt.localScale = Vector3.one * 0.0016f; // Четкий масштаб в VR
+            rt.localScale = Vector3.one * MenuScale;
 
             _panelRoot = rt;
 
@@ -845,13 +876,17 @@ namespace SpaceVR
 
         private GameObject CreateImage(string name, RectTransform parent, Vector2 pos, Vector2 size, Color color)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            var go = new GameObject(name, typeof(RectTransform), typeof(CurvedMenuImage));
             var rt = go.GetComponent<RectTransform>();
             rt.SetParent(parent, false);
             rt.anchoredPosition = pos;
             rt.sizeDelta = size;
-            var img = go.GetComponent<Image>();
+            var img = go.GetComponent<CurvedMenuImage>();
+            img.curveRoot = _panelRoot;
+            img.uiScale = MenuScale;
+            img.curveRadius = MenuCurveRadius;
             img.color = color;
+            img.SetVerticesDirty();
             return go;
         }
 
@@ -870,19 +905,24 @@ namespace SpaceVR
             t.color = color;
             t.richText = true;
             t.raycastTarget = false;
+            AddTextCurve(go);
             return t;
         }
 
         private GameObject CreateButton(string name, RectTransform parent, Vector2 pos, Vector2 size, string text, UnityEngine.Events.UnityAction onClick, int fontSize = 22)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            var go = new GameObject(name, typeof(RectTransform), typeof(CurvedMenuImage), typeof(Button));
             var rt = go.GetComponent<RectTransform>();
             rt.SetParent(parent, false);
             rt.anchoredPosition = pos;
             rt.sizeDelta = size;
 
-            var img = go.GetComponent<Image>();
+            var img = go.GetComponent<CurvedMenuImage>();
+            img.curveRoot = _panelRoot;
+            img.uiScale = MenuScale;
+            img.curveRadius = MenuCurveRadius;
             img.color = _colBtnBg;
+            img.SetVerticesDirty();
 
             var btn = go.GetComponent<Button>();
             var colors = btn.colors;
@@ -890,6 +930,7 @@ namespace SpaceVR
             colors.highlightedColor = _colBtnBg * 1.5f + new Color(0.05f, 0.15f, 0.25f, 0f);
             colors.pressedColor = _colAccent * 0.8f;
             btn.colors = colors;
+            btn.onClick.AddListener(() => { if (_audio != null) _audio.PlayUiClick(); });
             btn.onClick.AddListener(onClick);
 
             // Текст внутри кнопки
@@ -907,8 +948,18 @@ namespace SpaceVR
             t.color = _colWhite;
             t.richText = true;
             t.raycastTarget = false;
+            AddTextCurve(tgo);
 
             return go;
+        }
+
+        private void AddTextCurve(GameObject textGo)
+        {
+            var curve = textGo.AddComponent<CurvedMenuTextEffect>();
+            curve.curveRoot = _panelRoot;
+            curve.uiScale = MenuScale;
+            curve.curveRadius = MenuCurveRadius;
+            textGo.GetComponent<TextMeshProUGUI>().SetVerticesDirty();
         }
     }
 }
