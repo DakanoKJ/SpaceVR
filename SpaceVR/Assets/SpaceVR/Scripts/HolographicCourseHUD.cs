@@ -15,6 +15,8 @@ namespace SpaceVR
     {
         public ShipFlightController ship;
         public float projectionDistance = 18f;
+        [Tooltip("Обновлений текстовых подписей в секунду")]
+        public float textUpdateRate = 15f;
         public Color holoCyan = new Color(0.22f, 0.92f, 1.00f, 0.78f);
         public Color holoGreen = new Color(0.20f, 0.95f, 0.56f, 0.88f);
         public Color holoAmber = new Color(1.00f, 0.72f, 0.16f, 0.85f);
@@ -29,6 +31,7 @@ namespace SpaceVR
         private CanvasGroup _cg;
         private Sprite _whiteSprite;
         private TMP_FontAsset _tmpFont;
+        private float _nextTextUpdate;
 
         private RectTransform _horizonGroup;
         private RectTransform _progradeRt;
@@ -149,9 +152,14 @@ namespace SpaceVR
             var m = ShipMalfunctions.Instance;
             float power = m != null ? m.Power : 1f;
             var rdm = ReactorDeliveryMission.Instance;
+            if (rdm != null && !rdm.isActiveAndEnabled) rdm = null;
             bool docked = rdm != null && rdm.State == ReactorDeliveryMission.MissionState.Docked;
             _cg.alpha = docked ? 0f : (power > 0.35f ? Mathf.Clamp01(0.4f + power * 0.6f) : 0.05f);
             if (_cg.alpha <= 0.01f) return;
+
+            bool updateText = Time.unscaledTime >= _nextTextUpdate;
+            if (updateText)
+                _nextTextUpdate = Time.unscaledTime + 1f / Mathf.Max(1f, textUpdateRate);
 
             // Горизонт
             if (_horizonGroup != null)
@@ -187,16 +195,16 @@ namespace SpaceVR
 
             // Цель: Станция или Кольцо
             Transform target = null;
-            string prefix = "";
+            string prefix = null;
             if (rdm != null && rdm.HangarEntrance != null)
             {
                 target = rdm.HangarEntrance;
-                prefix = "СТАНЦИЯ";
+                if (updateText) prefix = "СТАНЦИЯ";
             }
             else if (RingCourse.Instance != null && RingCourse.Instance.NextRing != null)
             {
                 target = RingCourse.Instance.NextRing;
-                prefix = $"КОЛЬЦО {RingCourse.Instance.Passed + 1}";
+                if (updateText) prefix = $"КОЛЬЦО {RingCourse.Instance.Passed + 1}";
             }
 
             if (target == null)
@@ -229,7 +237,7 @@ namespace SpaceVR
 
                 for (int i = 0; i < _targetCorners.Length; i++) _targetCorners[i].color = c;
                 _targetLabel.color = c;
-                _targetLabel.text = $"{prefix} · {dist:0} м";
+                if (updateText) _targetLabel.text = $"{prefix} · {dist:0} м";
             }
             else
             {
@@ -244,7 +252,7 @@ namespace SpaceVR
                 _edgeArrowRt.anchoredPosition = dir2D * edgeRadius;
                 float angle = Mathf.Atan2(dir2D.y, dir2D.x) * Mathf.Rad2Deg;
                 _edgeArrowImg.rectTransform.parent.localRotation = Quaternion.Euler(0f, 0f, angle);
-                _edgeLabel.text = $"{prefix}\n{dist:0} м";
+                if (updateText) _edgeLabel.text = $"{prefix}\n{dist:0} м";
             }
         }
 

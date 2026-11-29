@@ -27,6 +27,10 @@ namespace SpaceVR
         [Tooltip("Ось руля в локальных осях CTRL_Wheel (заполняет сборщик сцены). Ноль — вычислить при старте.")]
         public Vector3 wheelNormalLocal;
 
+        [Header("Оптимизация")]
+        [Tooltip("Мелкие детали кабины с максимальным размером до этого значения не отбрасывают тени, м. 0 — не менять.")]
+        public float smallShadowMaxSize = 0.12f;
+
         private Transform _wheel, _shifter, _dial, _stick, _trigger;
         private Quaternion _wheelRot0, _shifterRot0, _dialRot0, _stickRot0, _triggerRot0;
         private Vector3 _wheelAxisP, _shifterRightP, _shifterFwdP, _wheelNormalLocal;
@@ -93,7 +97,20 @@ namespace SpaceVR
                 _shifterFwdP = _shifter.parent.InverseTransformDirection(ship.ForwardWorld);
             }
 
+            DisableSmallDetailShadows(root);
             UpgradeControlsVisuals();
+        }
+
+        private void DisableSmallDetailShadows(Transform root)
+        {
+            if (smallShadowMaxSize <= 0f) return;
+            foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                Vector3 size = r.bounds.size;
+                float maxSize = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+                if (maxSize <= smallShadowMaxSize)
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
         }
 
         private void AddPedal(Transform root, string name, Vector3 rightWorld, System.Func<float> value)

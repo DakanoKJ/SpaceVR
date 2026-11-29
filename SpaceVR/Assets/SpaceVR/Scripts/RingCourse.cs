@@ -41,6 +41,7 @@ namespace SpaceVR
         private float _startTime, _lastTime;
         private Mesh _mesh;
         private int _round;
+        private ShipDamage _damage;
 
         private void Awake()
         {
@@ -52,15 +53,35 @@ namespace SpaceVR
             _matDone = MakeMat(new Color(0.25f, 1f, 0.35f), 2.5f);
         }
 
-        private void OnDestroy() { if (Instance == this) Instance = null; }
+        private void OnEnable()
+        {
+            foreach (var r in _rings) if (r.t != null) r.t.gameObject.SetActive(true);
+        }
+
+        private void OnDisable()
+        {
+            foreach (var r in _rings) if (r.t != null) r.t.gameObject.SetActive(false);
+        }
+
+        private void OnDestroy()
+        {
+            if (_damage != null) _damage.OnRespawned -= OnShipRespawned;
+            if (Instance == this) Instance = null;
+        }
 
         private IEnumerator Start()
         {
             yield return null;   // поле астероидов успевает расставиться
             if (ship == null) yield break;
-            var dmg = ship.GetComponent<ShipDamage>();
-            if (dmg != null) dmg.OnRespawned += () => Build(ship.transform.position, ship.ForwardWorld);
+            _damage = ship.GetComponent<ShipDamage>();
+            if (_damage != null) _damage.OnRespawned += OnShipRespawned;
             Build(ship.transform.position, ship.ForwardWorld);
+        }
+
+        private void OnShipRespawned()
+        {
+            if (isActiveAndEnabled && ship != null)
+                Build(ship.transform.position, ship.ForwardWorld);
         }
 
         public void Build(Vector3 from, Vector3 dir)

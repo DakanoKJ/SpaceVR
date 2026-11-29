@@ -11,7 +11,7 @@ namespace SpaceVR
     /// • На борту корабля — нестабильный термоядерный реактор (шкала стабильности и температуры).
     /// • Форсаж и столкновения ускоряют дестабилизацию.
     /// • По мере падения стабильности активируются поломки корабля (ShipMalfunctions).
-    /// • Доступна аварийная продувка хладагента (кнопка 2 на Thrustmaster или клавиша C).
+    /// • Доступна аварийная продувка хладагента (C, P на MOZA или кнопка 2 на Thrustmaster).
     /// • Станция величественно возвышается в космосе с мощным световым маяком, солнечными крыльями и 3D-маркером.
     /// • При подлете срабатывает захватный луч станции, бережно сажает корабль в ангаре и открывает экран debriefing.
     /// </summary>
@@ -23,13 +23,15 @@ namespace SpaceVR
 
         [Header("Параметры станции")]
         [Tooltip("Дистанция до станции от точки старта, м")]
-        public float stationDistance = 1600f;
+        public float stationDistance = 4000f;
         [Tooltip("Длина ангарного тоннеля станции, м")]
         public float hangarLength = 160f;
         [Tooltip("Ширина ангара, м")]
         public float hangarWidth = 60f;
         [Tooltip("Высота ангара, м")]
         public float hangarHeight = 32f;
+        [Tooltip("Обновлений текстовой подписи маркера станции в секунду")]
+        public float waypointTextUpdateRate = 10f;
 
         [Header("Нестабильный реактор")]
         [Tooltip("Базовая скорость падения стабильности в секунду, %")]
@@ -43,6 +45,13 @@ namespace SpaceVR
         [Tooltip("Кулдаун продувки хладагента, с")]
         public float purgeCooldown = 15f;
 
+        [Header("Стыковка")]
+        [Tooltip("Дистанция появления помощника захода, м")] public float approachDistance = 450f;
+        [Tooltip("Максимальная скорость корабля для захвата, м/с")] public float maxDockingSpeed = 35f;
+        [Tooltip("Максимальная ошибка курса для захвата, град")] public float maxDockingAngle = 15f;
+        [Tooltip("Радиус зоны захвата у портала, м")] public float captureRadius = 25f;
+        [Tooltip("Глубина зоны захвата до и после плоскости портала, м")] public float captureDepth = 24f;
+
         // Состояние реактора
         public float ReactorStability { get; private set; } = 100f; // 0..100%
         public float CoreTemperature { get; private set; } = 150f;   // °C
@@ -55,6 +64,18 @@ namespace SpaceVR
 
         public float DistanceToStation => ship != null && _hangarEntrance != null
             ? Vector3.Distance(ship.transform.position, _hangarEntrance.position) : stationDistance;
+
+        public float DockingClosingSpeed { get; private set; }
+        public float DockingLateralOffset { get; private set; }
+        public float DockingAngleError { get; private set; }
+        public bool DockingSpeedOk => ship != null && ship.Speed <= maxDockingSpeed;
+        public bool DockingCourseOk => DockingAngleError <= maxDockingAngle;
+        public bool DockingOffsetOk => DockingLateralOffset <= captureRadius;
+        public bool DockingCaptureAllowed => DockingSpeedOk && DockingCourseOk && DockingOffsetOk;
+        public string ApproachHint => !DockingSpeedOk ? "СНИЗЬТЕ СКОРОСТЬ"
+            : !DockingCourseOk ? "ВЫРОВНЯЙТЕ НОС"
+            : !DockingOffsetOk ? "КОРРЕКЦИЯ КУРСА"
+            : "ЗАХВАТ РАЗРЕШЁН";
 
         public Transform HangarEntrance => _hangarEntrance;
         public float ElapsedTime => _missionTimer;
@@ -72,19 +93,24 @@ namespace SpaceVR
         // Голографический 3D-маркер станции в пространстве
         private GameObject _waypointGo;
         private Text _waypointText;
+        private float _nextWaypointTextUpdate;
+        private int _lastWaypointDistance = -1;
 
         // Ссылки на системы корабля
         private ShipDamage _damage;
         private ShipMalfunctions _malfunctions;
         private ThrustMasterInput _thrustmaster;
+        private MozaShipInput _moza;
         private Rigidbody _shipRb;
 
         private float _missionTimer;
         private float _lastFaultTime;
         private bool _dockingComplete;
+        private bool _missionEnded;
         private float _dockProgress;
         private float _dockDuration = 3f;
         private Vector3 _dockStartPos;
+        private Vector3 _dockStartVelocity;
         private Quaternion _dockStartRot;
         private float _maxRecordedSpeed;
         private bool _cockpitHidden;
@@ -105,6 +131,8 @@ namespace SpaceVR
 
         private void OnDestroy()
         {
+            if (_damage != null) _damage.OnDestroyed -= OnShipDestroyed;
+            if (ship != null) ship.Collided -= OnShipCollided;
             if (Instance == this) Instance = null;
             if (_vrFadeQuad != null) Destroy(_vrFadeQuad);
         }
@@ -118,6 +146,7 @@ namespace SpaceVR
             _damage = ship.GetComponent<ShipDamage>();
             _malfunctions = ship.GetComponent<ShipMalfunctions>();
             _thrustmaster = FindAnyObjectByType<ThrustMasterInput>();
+            _moza = FindAnyObjectByType<MozaShipInput>();
 
             SetupVRFade();
 
@@ -130,13 +159,8 @@ namespace SpaceVR
 
             if (_damage != null)
             {
-                _damage.OnRespawned += ResetMission;
-                _damage.OnDestroyed += () =>
-                {
-                    State = MissionState.Failed;
-                    if (GameMenuManager.Instance != null)
-                        GameMenuManager.Instance.ShowDebriefing(false, _missionTimer, 0f, 0f, _maxRecordedSpeed);
-                };
+                _damage.autoRespawn = false;
+                _damage.OnDestroyed += OnShipDestroyed;
             }
 
             ship.Collided += OnShipCollided;
@@ -195,15 +219,23 @@ namespace SpaceVR
                 State = MissionState.InFlight;
                 _missionTimer = 0f;
                 _dockingComplete = false;
+                _missionEnded = false;
                 _dockProgress = 0f;
                 _maxRecordedSpeed = 0f;
+                _nextWaypointTextUpdate = 0f;
+                _lastWaypointDistance = -1;
+                if (_waypointGo != null) _waypointGo.SetActive(true);
                 foreach (var c in _stationColliders) if (c != null) c.enabled = true;
                 MissionStatusText = "ДОСТАВКА РЕАКТОРА НА СТАНЦИЮ";
 
                 if (ship != null)
                 {
                     var dmg = ship.GetComponent<ShipDamage>();
-                    if (dmg != null) dmg.Respawn();
+                    if (dmg != null)
+                    {
+                        dmg.autoRespawn = false;
+                        dmg.Respawn();
+                    }
                     else ship.ResetToSpawn();
                     ship.enabled = true;
                 }
@@ -272,7 +304,7 @@ namespace SpaceVR
 
         private void Update()
         {
-            if (ship == null) return;
+            if (ship == null || Time.timeScale <= 0f) return;
 
             if (ship.Speed > _maxRecordedSpeed) _maxRecordedSpeed = ship.Speed;
 
@@ -294,9 +326,10 @@ namespace SpaceVR
             _missionTimer += Time.deltaTime;
             if (PurgeCooldownLeft > 0f) PurgeCooldownLeft -= Time.deltaTime;
 
-            // Продувка хладагента (кнопка 2 Thrustmaster или C)
+            // Продувка хладагента (C, P на MOZA или кнопка 2 Thrustmaster)
             bool purgeInput = (Keyboard.current != null && Keyboard.current.cKey.wasPressedThisFrame) ||
-                              (_thrustmaster != null && _thrustmaster.CoolantPurgePressed);
+                              (_thrustmaster != null && _thrustmaster.CoolantPurgePressed) ||
+                              (_moza != null && _moza.WasPressed("BTN_Purge"));
 
             if (purgeInput && PurgeReady)
             {
@@ -311,10 +344,12 @@ namespace SpaceVR
 
             // Динамика реактора
             UpdateReactor();
+            if (State == MissionState.Failed) return;
 
             // Проверка сближения
+            UpdateDockingGuidance();
             float dist = DistanceToStation;
-            if (dist < 450f && State == MissionState.InFlight)
+            if (dist < approachDistance && State == MissionState.InFlight)
             {
                 State = MissionState.Approach;
                 MissionStatusText = "ЗАХОД В АНГАР СТАНЦИИ";
@@ -328,8 +363,13 @@ namespace SpaceVR
         {
             if (_waypointGo == null || ship == null) return;
 
-            float d = DistanceToStation;
-            _waypointText.text = $"<size=28><color=#26D6FF>⬡ КОСМИЧЕСКАЯ АНОМАЛИЯ</color></size>\n<size=22><b>[ {d:0} М ]</b></size>";
+            int distanceMeters = Mathf.RoundToInt(DistanceToStation);
+            if (distanceMeters != _lastWaypointDistance && Time.unscaledTime >= _nextWaypointTextUpdate)
+            {
+                _nextWaypointTextUpdate = Time.unscaledTime + 1f / Mathf.Max(1f, waypointTextUpdateRate);
+                _lastWaypointDistance = distanceMeters;
+                _waypointText.text = $"<size=28><color=#26D6FF>⬡ КОСМИЧЕСКАЯ АНОМАЛИЯ</color></size>\n<size=22><b>[ {distanceMeters} М ]</b></size>";
+            }
 
             // Маркер всегда смотрит на корабль
             Vector3 toShip = ship.transform.position - _waypointGo.transform.position;
@@ -370,15 +410,7 @@ namespace SpaceVR
 
             // Взрыв реактора при 0%
             if (ReactorStability <= 0f)
-            {
-                State = MissionState.Failed;
-                MissionStatusText = "КРИТИЧЕСКИЙ СРЫВ РЕАКТОРА!";
-                if (_damage != null) _damage.Kill();
-                if (GameMenuManager.Instance != null)
-                {
-                    GameMenuManager.Instance.ShowDebriefing(false, _missionTimer, 0f, 0f, _maxRecordedSpeed);
-                }
-            }
+                CompleteMission(false, "КРИТИЧЕСКИЙ СРЫВ РЕАКТОРА");
         }
 
         public void PurgeCoolant()
@@ -394,36 +426,38 @@ namespace SpaceVR
             }
         }
 
+        private void UpdateDockingGuidance()
+        {
+            if (_hangarEntrance == null || ship == null) return;
+
+            Vector3 localPos = _hangarEntrance.InverseTransformPoint(ship.transform.position);
+            DockingLateralOffset = new Vector2(localPos.x, localPos.y).magnitude;
+            float facing = Vector3.Dot(ship.ForwardWorld, _hangarEntrance.forward);
+            DockingAngleError = Mathf.Acos(Mathf.Clamp(facing, -1f, 1f)) * Mathf.Rad2Deg;
+
+            Vector3 velocity = _shipRb != null ? _shipRb.linearVelocity : ship.ForwardWorld * ship.Speed;
+            DockingClosingSpeed = Vector3.Dot(velocity, _hangarEntrance.forward);
+        }
+
         private void CheckHangarEntry()
         {
             if (_hangarEntrance == null || ship == null) return;
 
-            // Локальные координаты относительно самого входного кольца портала
-            // (Z = 0 — плоскость кольца, Z < 0 — перед кольцом, Z > 0 — сразу внутри за кольцом)
             Vector3 localPos = _hangarEntrance.InverseTransformPoint(ship.transform.position);
+            bool inPortalRing = Mathf.Abs(localPos.z) <= captureDepth && DockingLateralOffset < captureRadius;
 
-            // Зона захвата луча строго у самого кольца шлюза
-            float radialSq = localPos.x * localPos.x + localPos.y * localPos.y;
-            bool inPortalRing = localPos.z >= -24f && localPos.z <= 24f && radialSq < 25f * 25f;
-
-            Vector3 vel = _shipRb != null ? _shipRb.linearVelocity : ship.ForwardWorld * ship.Speed;
-            bool movingIn = vel.sqrMagnitude > 0.25f && Vector3.Dot(vel.normalized, _hangarEntrance.forward) > -0.1f;
-            bool facingIn = Vector3.Dot(ship.ForwardWorld, _hangarEntrance.forward) > 0.1f;
-
-            if (inPortalRing && (movingIn || facingIn))
-            {
+            if (inPortalRing && DockingCaptureAllowed && DockingClosingSpeed > 0.5f)
                 StartDockingSequence();
-            }
         }
 
         private void StartDockingSequence()
         {
-            if (State == MissionState.DockingSequence || State == MissionState.Docked) return;
+            if (_missionEnded || State == MissionState.DockingSequence || State == MissionState.Docked) return;
 
             State = MissionState.DockingSequence;
             _dockProgress = 0f;
             _cockpitHidden = false;
-            MissionStatusText = "СИЛОВОЙ ЗАХВАТ: ПОСАДКА НА ЭКЗО-ПЛАНЕТУ";
+            MissionStatusText = "СИЛОВОЙ ЗАХВАТ: ПОСАДКА В АНГАР СТАНЦИИ";
             if (EngineAudio.Instance != null) EngineAudio.Instance.PlayTractorHum();
             if (PlatformMotionCue.Instance != null) PlatformMotionCue.Instance.AddImpulse(-2.5f, 0f);
             foreach (var c in _stationColliders) if (c != null) c.enabled = false;
@@ -435,13 +469,14 @@ namespace SpaceVR
                 _dockStartRot = ship.transform.rotation;
             }
 
+            _dockStartVelocity = _shipRb != null ? _shipRb.linearVelocity : ship.ForwardWorld * ship.Speed;
             if (_shipRb != null)
             {
                 _shipRb.linearVelocity = Vector3.zero;
                 _shipRb.angularVelocity = Vector3.zero;
             }
 
-            // Целевая точка: посадочная площадка внутри траншеи экзо-планеты (Z ~ 110м)
+            // Целевая точка: посадочная площадка внутри ангара станции (Z ~ 110м)
             Vector3 targetInsidePos = _landingPad != null
                 ? _landingPad.position + Vector3.up * 1.2f
                 : _hangarEntrance.position + _hangarEntrance.forward * 110f;
@@ -468,10 +503,11 @@ namespace SpaceVR
                 ? _landingPad.position + Vector3.up * 1.2f
                 : _hangarEntrance.position + _hangarEntrance.forward * 110f;
 
-            // Траектория движения строго по прямой в ангар к посадочной площадке
-            Vector3 currentPos = Vector3.Lerp(_dockStartPos, targetInsidePos, smoothT);
+            // Кривая сохраняет начальную скорость и плавно гасит её к посадке, без мгновенного скачка в ноль.
+            Vector3 currentPos = Vector3.Lerp(_dockStartPos, targetInsidePos, smoothT)
+                               + _dockStartVelocity * (_dockDuration * t * (1f - t) * (1f - t));
 
-            // КОРАБЛЬ ЛЕТИТ ПРЯМО БЕЗ РАЗВОРОТА: сохраняем точную ориентацию входа без малейших доворотов
+            // Ориентация входа сохраняется без резких доворотов камеры.
             if (_shipRb != null)
             {
                 _shipRb.linearVelocity = Vector3.zero;
@@ -486,37 +522,61 @@ namespace SpaceVR
             float lightAlpha = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.85f));
             SetVRFadeAlpha(lightAlpha);
 
-            // В момент 100% забеления экрана (t >= 0.85f) — скрываем кабину и открываем экран концовки
+            // Под белой заливкой скрываем кабину, но результат показываем только после полной остановки.
             if (t >= 0.85f && !_cockpitHidden)
             {
-                TriggerStationArrival();
+                _cockpitHidden = true;
+                SetCockpitVisible(false);
             }
 
             if (t >= 1f && !_dockingComplete)
             {
                 _dockingComplete = true;
-                State = MissionState.Docked;
-                TriggerStationArrival();
-                // ЭКРАН ОСТАЕТСЯ БЕЛЫМ ДО ПЕРЕЗАПУСКА МИССИИ!
+                CompleteMission(true);
                 SetVRFadeAlpha(1f);
             }
         }
 
-        private void TriggerStationArrival()
+        private void OnShipDestroyed()
         {
-            _cockpitHidden = true;
-            MissionStatusText = "РЕАКТОР ДОСТАВЛЕН! СТЫКОВКА УСПЕШНА";
+            if (!isActiveAndEnabled || _missionEnded) return;
+            CompleteMission(false, "КОРПУС КОРАБЛЯ РАЗРУШЕН");
+        }
 
-            if (_damage != null) _damage.Repair(100f);
-            if (EngineAudio.Instance != null) EngineAudio.Instance.PlayRing();
+        private void CompleteMission(bool success, string failureReason = null)
+        {
+            if (_missionEnded) return;
+            _missionEnded = true;
 
-            // 1. Зеленый свет: заливающий изумрудный свет ангара
-            SpawnGreenArrivalFlash();
+            // Снимаем показания до ремонта или уничтожения, чтобы результат отражал фактический полёт.
+            float hull = _damage != null ? _damage.Hull : 100f;
+            float stability = ReactorStability;
+            State = success ? MissionState.Docked : MissionState.Failed;
+            MissionStatusText = success ? "РЕАКТОР ДОСТАВЛЕН! СТЫКОВКА УСПЕШНА" : failureReason;
 
-            // 2. Исчезновение кабины корабля (пока экран залит светом)
-            SetCockpitVisible(false);
+            if (success)
+            {
+                if (_damage != null) _damage.Repair(100f);
+                if (EngineAudio.Instance != null) EngineAudio.Instance.PlayRing();
+                SpawnGreenArrivalFlash();
+                SetCockpitVisible(false);
+            }
+            else
+            {
+                if (_damage != null && !_damage.Destroyed) _damage.Kill();
+                SetVRFadeAlpha(0f);
+                if (_greenFlashLight != null) _greenFlashLight.enabled = false;
+                SetCockpitVisible(true);
+            }
 
-            // 3. Появление экрана концовки (Debriefing)
+            if (ship != null) ship.enabled = false;
+            if (_shipRb != null)
+            {
+                _shipRb.linearVelocity = Vector3.zero;
+                _shipRb.angularVelocity = Vector3.zero;
+            }
+            if (_waypointGo != null) _waypointGo.SetActive(false);
+
             var menu = GameMenuManager.Instance;
             if (menu == null && ship != null)
             {
@@ -524,10 +584,17 @@ namespace SpaceVR
                 menu.ship = ship;
             }
             if (menu != null)
-            {
-                float hull = _damage != null ? _damage.Hull : 100f;
-                menu.ShowDebriefing(true, _missionTimer, ReactorStability, hull, _maxRecordedSpeed);
-            }
+                menu.ShowDebriefing(success, _missionTimer, stability, hull, _maxRecordedSpeed, failureReason);
+        }
+
+        /// <summary>Остановить реакторную миссию перед запуском другого режима.</summary>
+        public void StopMission()
+        {
+            enabled = false;
+            SetVRFadeAlpha(0f);
+            if (_greenFlashLight != null) _greenFlashLight.enabled = false;
+            if (_waypointGo != null) _waypointGo.SetActive(false);
+            SetCockpitVisible(true);
         }
 
         private void SetupVRFade()
@@ -650,7 +717,9 @@ namespace SpaceVR
                 foreach (var mf in model.GetComponentsInChildren<MeshFilter>(true))
                 {
                     string mn = mf.gameObject.name;
-                    if (mn == "Anomaly_Body" || mn == "Anomaly_Plates" || mn == "Anomaly_Rear" || mn == "Anomaly_Belt")
+                    // Anomaly_Belt вращается каждый кадр: concave MeshCollider на нём заставляет PhysX
+                    // постоянно перестраивать статическую геометрию. Столкновения оставляем только с корпусом.
+                    if (mn == "Anomaly_Body" || mn == "Anomaly_Plates" || mn == "Anomaly_Rear")
                     {
                         if (mf.sharedMesh != null)
                         {
