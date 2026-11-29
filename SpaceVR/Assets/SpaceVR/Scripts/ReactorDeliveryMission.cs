@@ -46,11 +46,11 @@ namespace SpaceVR
         public float purgeCooldown = 15f;
 
         [Header("Стыковка")]
-        [Tooltip("Дистанция появления помощника захода, м")] public float approachDistance = 450f;
-        [Tooltip("Максимальная скорость корабля для захвата, м/с")] public float maxDockingSpeed = 35f;
-        [Tooltip("Максимальная ошибка курса для захвата, град")] public float maxDockingAngle = 15f;
-        [Tooltip("Радиус зоны захвата у портала, м")] public float captureRadius = 25f;
-        [Tooltip("Глубина зоны захвата до и после плоскости портала, м")] public float captureDepth = 24f;
+        [Tooltip("Дистанция появления помощника захода, м")] public float approachDistance = 650f;
+        [Tooltip("Максимальная скорость корабля для автозахвата, м/с")] public float maxDockingSpeed = 90f;
+        [Tooltip("Максимальная ошибка курса для автозахвата, град")] public float maxDockingAngle = 65f;
+        [Tooltip("Радиус зоны захвата у портала, м")] public float captureRadius = 32f;
+        [Tooltip("Глубина зоны захвата до и после плоскости портала, м")] public float captureDepth = 65f;
 
         // Состояние реактора
         public float ReactorStability { get; private set; } = 100f; // 0..100%
@@ -72,10 +72,10 @@ namespace SpaceVR
         public bool DockingCourseOk => DockingAngleError <= maxDockingAngle;
         public bool DockingOffsetOk => DockingLateralOffset <= captureRadius;
         public bool DockingCaptureAllowed => DockingSpeedOk && DockingCourseOk && DockingOffsetOk;
-        public string ApproachHint => !DockingSpeedOk ? "СНИЗЬТЕ СКОРОСТЬ"
-            : !DockingCourseOk ? "ВЫРОВНЯЙТЕ НОС"
-            : !DockingOffsetOk ? "КОРРЕКЦИЯ КУРСА"
-            : "ЗАХВАТ РАЗРЕШЁН";
+        public string ApproachHint => !DockingSpeedOk ? "СНИЗЬТЕ СКОРОСТЬ ДО 90 М/С"
+            : !DockingCourseOk ? "НАПРАВЬТЕ КОРАБЛЬ К ПОРТАЛУ"
+            : !DockingOffsetOk ? "ВОЙДИТЕ В ГОЛУБОЙ КОРИДОР"
+            : "АВТОЗАХВАТ ГОТОВ";
 
         public Transform HangarEntrance => _hangarEntrance;
         public float ElapsedTime => _missionTimer;
@@ -86,6 +86,11 @@ namespace SpaceVR
         private Transform _hangarEntrance;
         private Transform _landingPad;
         private Transform _rotatingRing;
+        private LineRenderer _tractorBeamLine;
+        private LineRenderer _tractorBeamCore;
+        private ParticleSystem _tractorParticles;
+        private float _hangarDepth = 130f;
+        private float _hangarInteriorWidth = 48f;
         private readonly List<Renderer> _guidanceRenderers = new List<Renderer>();
         private readonly List<Light> _strobeLights = new List<Light>();
         private readonly List<Collider> _stationColliders = new List<Collider>();
@@ -108,10 +113,18 @@ namespace SpaceVR
         private bool _dockingComplete;
         private bool _missionEnded;
         private float _dockProgress;
-        private float _dockDuration = 3f;
-        private Vector3 _dockStartPos;
-        private Vector3 _dockStartVelocity;
+        private float _dockDuration = 7f;
+        private Vector3 _dockStartLocal;
+        private Vector3 _dockCenterLocal;
+        private Vector3 _dockAbovePadLocal;
+        private Vector3 _dockLandingLocal;
         private Quaternion _dockStartRot;
+        private Quaternion _dockTargetRot;
+        private Quaternion _dockFinalRot;
+        private bool _shipRbWasKinematic;
+        private RigidbodyInterpolation _shipRbInterpolation;
+        public bool DockingTouchdown { get; private set; }
+        public float DockingTurnProgress { get; private set; }
         private float _maxRecordedSpeed;
         private bool _cockpitHidden;
         private bool _isResetting;
@@ -131,6 +144,7 @@ namespace SpaceVR
 
         private void OnDestroy()
         {
+            RestoreShipPhysics();
             if (_damage != null) _damage.OnDestroyed -= OnShipDestroyed;
             if (ship != null) ship.Collided -= OnShipCollided;
             if (Instance == this) Instance = null;
@@ -143,6 +157,11 @@ namespace SpaceVR
             if (ship == null) return;
 
             _shipRb = ship.GetComponent<Rigidbody>();
+            if (_shipRb != null)
+            {
+                _shipRbWasKinematic = _shipRb.isKinematic;
+                _shipRbInterpolation = _shipRb.interpolation;
+            }
             _damage = ship.GetComponent<ShipDamage>();
             _malfunctions = ship.GetComponent<ShipMalfunctions>();
             _thrustmaster = FindAnyObjectByType<ThrustMasterInput>();
@@ -179,7 +198,24 @@ namespace SpaceVR
             _matWarning = Resources.Load<Material>("SpaceVR/Materials/EMIT_Warning") ?? MakeEmitMat("Station_Warning", new Color(1f, 0.45f, 0.05f), 4.0f);
             _matHazard = Resources.Load<Material>("SpaceVR/Materials/MAT_Hazard") ?? MakeLitMat("Station_Hazard", new Color(0.85f, 0.75f, 0.1f), 0.1f, 0.5f);
             _matSolar = MakeEmitMat("Station_Solar", new Color(0.08f, 0.45f, 0.95f), 2.2f);
-            _matBeam = MakeEmitMat("Station_TractorBeam", new Color(0.05f, 0.8f, 1f), 3.0f);
+            _matBeam = MakeBeamMat();
+        }
+
+        private Material MakeBeamMat()
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+            var mat = new Material(shader) { name = "Station_TractorBeam" };
+            var color = new Color(0.12f, 0.85f, 1f, 0.7f);
+            mat.color = color;
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            mat.SetFloat("_Surface", 1f);
+            mat.SetFloat("_Blend", 1f);
+            mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
+            mat.SetInt("_ZWrite", 0);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.renderQueue = 3000;
+            return mat;
         }
 
         private Material MakeLitMat(string name, Color baseCol, float metallic, float smoothness)
@@ -209,7 +245,9 @@ namespace SpaceVR
             try
             {
                 _cockpitHidden = false;
+                RestoreShipPhysics();
                 SetVRFadeAlpha(0f);
+                SetTractorBeamActive(false);
                 if (_greenFlashLight != null) _greenFlashLight.enabled = false;
                 SetCockpitVisible(true);
 
@@ -221,6 +259,8 @@ namespace SpaceVR
                 _dockingComplete = false;
                 _missionEnded = false;
                 _dockProgress = 0f;
+                DockingTouchdown = false;
+                DockingTurnProgress = 0f;
                 _maxRecordedSpeed = 0f;
                 _nextWaypointTextUpdate = 0f;
                 _lastWaypointDistance = -1;
@@ -308,10 +348,11 @@ namespace SpaceVR
 
             if (ship.Speed > _maxRecordedSpeed) _maxRecordedSpeed = ship.Speed;
 
-            // Вращение кольца станции
-            if (_rotatingRing != null)
+            // Кольцо вращается в собственной плоскости вокруг оси туннеля, без кувыркания.
+            // Ось задаётся станцией, а не импортированным transform, у которого своя FBX-ориентация.
+            if (_rotatingRing != null && _hangarEntrance != null)
             {
-                _rotatingRing.Rotate(Vector3.forward, 3.5f * Time.deltaTime, Space.Self);
+                _rotatingRing.RotateAround(_hangarEntrance.position, _hangarEntrance.forward, 3.5f * Time.deltaTime);
             }
 
             // Мерцание проблесковых строб-огней на антеннах станции
@@ -444,9 +485,11 @@ namespace SpaceVR
             if (_hangarEntrance == null || ship == null) return;
 
             Vector3 localPos = _hangarEntrance.InverseTransformPoint(ship.transform.position);
-            bool inPortalRing = Mathf.Abs(localPos.z) <= captureDepth && DockingLateralOffset < captureRadius;
+            bool inCaptureCorridor = localPos.z >= -captureDepth && localPos.z <= captureDepth * 0.65f;
 
-            if (inPortalRing && DockingCaptureAllowed && DockingClosingSpeed > 0.5f)
+            // Как в No Man's Sky: достаточно влететь в обозначенный коридор на безопасной скорости.
+            // Нулевая скорость сближения и небольшая ошибка курса больше не блокируют помощь станции.
+            if (inCaptureCorridor && DockingCaptureAllowed)
                 StartDockingSequence();
         }
 
@@ -456,37 +499,45 @@ namespace SpaceVR
 
             State = MissionState.DockingSequence;
             _dockProgress = 0f;
+            DockingTouchdown = false;
+            DockingTurnProgress = 0f;
             _cockpitHidden = false;
-            MissionStatusText = "СИЛОВОЙ ЗАХВАТ: ПОСАДКА В АНГАР СТАНЦИИ";
+            MissionStatusText = "АВТОЗАХВАТ: ВЫРАВНИВАНИЕ И ПОСАДКА";
+            SetTractorBeamActive(true);
             if (EngineAudio.Instance != null) EngineAudio.Instance.PlayTractorHum();
             if (PlatformMotionCue.Instance != null) PlatformMotionCue.Instance.AddImpulse(-2.5f, 0f);
             foreach (var c in _stationColliders) if (c != null) c.enabled = false;
 
-            if (ship != null)
-            {
-                ship.enabled = false;
-                _dockStartPos = ship.transform.position;
-                _dockStartRot = ship.transform.rotation;
-            }
+            ship.enabled = false;
+            _dockStartLocal = _hangarEntrance.InverseTransformPoint(ship.transform.position);
+            _dockStartRot = ship.transform.rotation;
 
-            _dockStartVelocity = _shipRb != null ? _shipRb.linearVelocity : ship.ForwardWorld * ship.Speed;
+            Quaternion shipBasis = Quaternion.LookRotation(ship.ForwardWorld, ship.UpWorld);
+            Quaternion dockBasis = Quaternion.LookRotation(_hangarEntrance.forward, _hangarEntrance.up);
+            _dockTargetRot = dockBasis * Quaternion.Inverse(shipBasis) * ship.transform.rotation;
+            _dockFinalRot = Quaternion.AngleAxis(180f, _hangarEntrance.up) * _dockTargetRot;
+
+            float centerDepth = Mathf.Clamp(_dockStartLocal.z + 34f, 26f, 44f);
+            _dockCenterLocal = new Vector3(0f, 0f, centerDepth);
+            _dockLandingLocal = _landingPad != null
+                ? _hangarEntrance.InverseTransformPoint(_landingPad.position) + Vector3.up * 1.4f
+                : new Vector3(0f, -hangarHeight * 0.5f + 2.5f, 110f);
+            _dockAbovePadLocal = _dockLandingLocal + Vector3.up * 5.5f;
+
             if (_shipRb != null)
             {
                 _shipRb.linearVelocity = Vector3.zero;
                 _shipRb.angularVelocity = Vector3.zero;
+                _shipRb.isKinematic = true;
+                _shipRb.interpolation = RigidbodyInterpolation.None;
             }
 
-            // Целевая точка: посадочная площадка внутри ангара станции (Z ~ 110м)
-            Vector3 targetInsidePos = _landingPad != null
-                ? _landingPad.position + Vector3.up * 1.2f
-                : _hangarEntrance.position + _hangarEntrance.forward * 110f;
-
-            float travelDist = Vector3.Distance(_dockStartPos, targetInsidePos);
-            _dockDuration = Mathf.Clamp(travelDist / 120f, 2.8f, 4.5f);
+            float travelDist = Vector3.Distance(_dockStartLocal, _dockCenterLocal)
+                + Vector3.Distance(_dockCenterLocal, _dockAbovePadLocal)
+                + 5.5f;
+            _dockDuration = Mathf.Clamp(travelDist / 25f, 6.5f, 9f);
 
             if (EngineAudio.Instance != null) EngineAudio.Instance.PlayRing();
-
-            // Переключаем навигационные огни на зеленый цвет
             foreach (var r in _guidanceRenderers)
             {
                 if (r != null) r.sharedMaterial = _matGreen;
@@ -495,46 +546,78 @@ namespace SpaceVR
 
         private void ExecuteDockingSequence()
         {
-            _dockProgress += Time.deltaTime / Mathf.Max(0.1f, _dockDuration);
-            float t = Mathf.Clamp01(_dockProgress);
-            float smoothT = Mathf.SmoothStep(0f, 1f, t);
+            if (!DockingTouchdown)
+            {
+                _dockProgress += Time.deltaTime / Mathf.Max(0.1f, _dockDuration);
+                float t = Mathf.Clamp01(_dockProgress);
+                Vector3 localPos;
 
-            Vector3 targetInsidePos = _landingPad != null
-                ? _landingPad.position + Vector3.up * 1.2f
-                : _hangarEntrance.position + _hangarEntrance.forward * 110f;
+                if (t < 0.35f)
+                {
+                    float alignT = Mathf.SmoothStep(0f, 1f, t / 0.35f);
+                    localPos = Vector3.Lerp(_dockStartLocal, _dockCenterLocal, alignT);
+                }
+                else if (t < 0.80f)
+                {
+                    float approachT = Mathf.SmoothStep(0f, 1f, (t - 0.35f) / 0.45f);
+                    localPos = Vector3.Lerp(_dockCenterLocal, _dockAbovePadLocal, approachT);
+                }
+                else
+                {
+                    float descentT = Mathf.SmoothStep(0f, 1f, (t - 0.80f) / 0.20f);
+                    localPos = Vector3.Lerp(_dockAbovePadLocal, _dockLandingLocal, descentT);
+                }
 
-            // Кривая сохраняет начальную скорость и плавно гасит её к посадке, без мгновенного скачка в ноль.
-            Vector3 currentPos = Vector3.Lerp(_dockStartPos, targetInsidePos, smoothT)
-                               + _dockStartVelocity * (_dockDuration * t * (1f - t) * (1f - t));
+                float rotationT = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.48f));
+                Quaternion currentRot = Quaternion.Slerp(_dockStartRot, _dockTargetRot, rotationT);
 
-            // Ориентация входа сохраняется без резких доворотов камеры.
+                if (t >= 1f)
+                {
+                    DockingTouchdown = true;
+                    localPos = _dockLandingLocal;
+                    currentRot = _dockTargetRot;
+                    MissionStatusText = "КАСАНИЕ ПОДТВЕРЖДЕНО: РАЗВОРОТ К ВЫХОДУ";
+                    SetTractorBeamActive(false);
+                    if (EngineAudio.Instance != null) EngineAudio.Instance.PlayDockingTouchdown();
+                }
+
+                // Траектория всегда локальна: сдвиг FloatingOrigin не изменяет её координаты.
+                ApplyDockingPose(_hangarEntrance.TransformPoint(localPos), currentRot);
+                if (!DockingTouchdown) UpdateTractorBeam();
+            }
+            else
+            {
+                DockingTurnProgress = Mathf.Clamp01(DockingTurnProgress + Time.deltaTime / 2.6f);
+                float turnT = Mathf.SmoothStep(0f, 1f, DockingTurnProgress);
+                Quaternion currentRot = Quaternion.Slerp(_dockTargetRot, _dockFinalRot, turnT);
+                ApplyDockingPose(_hangarEntrance.TransformPoint(_dockLandingLocal), currentRot);
+
+                // Миссия завершается только после полной остановки на круглом стенде и разворота на 180°.
+                if (DockingTurnProgress >= 1f && !_dockingComplete)
+                {
+                    _dockingComplete = true;
+                    CompleteMission(true);
+                }
+            }
+
+            SetVRFadeAlpha(0f);
+        }
+
+        private void ApplyDockingPose(Vector3 position, Quaternion rotation)
+        {
             if (_shipRb != null)
             {
-                _shipRb.linearVelocity = Vector3.zero;
-                _shipRb.angularVelocity = Vector3.zero;
-                _shipRb.MovePosition(currentPos);
-                _shipRb.MoveRotation(_dockStartRot);
+                _shipRb.position = position;
+                _shipRb.rotation = rotation;
             }
-            ship.transform.SetPositionAndRotation(currentPos, _dockStartRot);
+            ship.transform.SetPositionAndRotation(position, rotation);
+        }
 
-            // ПОСТЕПЕННАЯ ЗАЛИВКА СВЕТОМ ВСЕГО ЭКРАНА В VR:
-            // От 0 до 85% пути свет плавно заливает экран до 100% белого
-            float lightAlpha = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.85f));
-            SetVRFadeAlpha(lightAlpha);
-
-            // Под белой заливкой скрываем кабину, но результат показываем только после полной остановки.
-            if (t >= 0.85f && !_cockpitHidden)
-            {
-                _cockpitHidden = true;
-                SetCockpitVisible(false);
-            }
-
-            if (t >= 1f && !_dockingComplete)
-            {
-                _dockingComplete = true;
-                CompleteMission(true);
-                SetVRFadeAlpha(1f);
-            }
+        private void RestoreShipPhysics()
+        {
+            if (_shipRb == null) return;
+            _shipRb.isKinematic = _shipRbWasKinematic;
+            _shipRb.interpolation = _shipRbInterpolation;
         }
 
         private void OnShipDestroyed()
@@ -547,6 +630,7 @@ namespace SpaceVR
         {
             if (_missionEnded) return;
             _missionEnded = true;
+            SetTractorBeamActive(false);
 
             // Снимаем показания до ремонта или уничтожения, чтобы результат отражал фактический полёт.
             float hull = _damage != null ? _damage.Hull : 100f;
@@ -557,7 +641,7 @@ namespace SpaceVR
             if (success)
             {
                 if (_damage != null) _damage.Repair(100f);
-                if (EngineAudio.Instance != null) EngineAudio.Instance.PlayRing();
+                if (EngineAudio.Instance != null) EngineAudio.Instance.PlayMissionSuccess();
                 SpawnGreenArrivalFlash();
                 SetCockpitVisible(false);
             }
@@ -591,7 +675,9 @@ namespace SpaceVR
         public void StopMission()
         {
             enabled = false;
+            RestoreShipPhysics();
             SetVRFadeAlpha(0f);
+            SetTractorBeamActive(false);
             if (_greenFlashLight != null) _greenFlashLight.enabled = false;
             if (_waypointGo != null) _waypointGo.SetActive(false);
             SetCockpitVisible(true);
@@ -685,6 +771,76 @@ namespace SpaceVR
         {
             if (_stationRoot != null) Destroy(_stationRoot);
 
+            _stationRoot = new GameObject("Space Station «Орион-7»");
+            Vector3 startPos = ship != null ? ship.transform.position : Vector3.zero;
+            Vector3 forward = ship != null ? ship.ForwardWorld : Vector3.forward;
+            Vector3 stationPos = startPos + forward * stationDistance;
+            _stationRoot.transform.SetPositionAndRotation(stationPos, Quaternion.LookRotation(forward, Vector3.up));
+
+            var portalGo = new GameObject("Hangar_Entrance");
+            portalGo.transform.SetParent(_stationRoot.transform, false);
+            portalGo.transform.localPosition = Vector3.zero;
+            portalGo.transform.localRotation = Quaternion.identity;
+            _hangarEntrance = portalGo.transform;
+
+            _hangarDepth = 130f;
+            _hangarInteriorWidth = 48f;
+            _stationColliders.Clear();
+
+            var stationPrefab = Resources.Load<GameObject>("SpaceVR/Models/Helix_Gate_Station");
+            if (stationPrefab != null)
+            {
+                var model = Instantiate(stationPrefab, portalGo.transform, false);
+                model.name = "Helix_Gate_Station";
+                model.transform.localPosition = Vector3.zero;
+                model.transform.localRotation = Quaternion.identity;
+                model.transform.localScale = Vector3.one;
+
+                foreach (var col in model.GetComponentsInChildren<Collider>(true)) StripCollider(col.gameObject);
+                foreach (var mf in model.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    string partName = mf.gameObject.name;
+                    bool solid = partName == "Station_Exterior" || partName == "Anomaly_Portal" ||
+                                 partName == "Hangar_Interior" || partName == "Hangar_Circular_Landing_Pad";
+                    if (solid && mf.sharedMesh != null)
+                    {
+                        var mc = mf.gameObject.AddComponent<MeshCollider>();
+                        mc.sharedMesh = mf.sharedMesh;
+                        mc.convex = false;
+                        _stationColliders.Add(mc);
+                    }
+                }
+                _rotatingRing = CockpitControlsAnimator.FindDeep(model.transform, "Anomaly_Belt");
+            }
+            else
+            {
+                Debug.LogError("[SpaceVR] Helix Gate Station не найдена в Resources. Включён процедурный резерв.");
+                _hangarDepth = Mathf.Clamp(hangarLength - 30f, 100f, 140f);
+                _hangarInteriorWidth = Mathf.Clamp(hangarWidth - 12f, 40f, 52f);
+                BuildStationExterior(portalGo.transform);
+                BuildStationInterior(_stationRoot.transform, portalGo.transform);
+            }
+
+            // У всех мешей исходника origin находится у входа, поэтому стенд задаём отдельной точкой.
+            var landingPad = new GameObject("Hangar_Landing_Pad");
+            landingPad.transform.SetParent(portalGo.transform, false);
+            landingPad.transform.localPosition = new Vector3(0f, -15.075f, 110f);
+            _landingPad = landingPad.transform;
+
+            BuildStationLighting(_stationRoot.transform);
+            BuildHelixHangarLighting(portalGo.transform);
+            BuildApproachGateGuides(portalGo.transform);
+            BuildStationParticles(portalGo.transform, _stationRoot.transform);
+            BuildTractorBeam(portalGo.transform);
+            BuildHolographicWaypoint(_stationRoot.transform);
+            ClearAsteroids(stationPos, 350f);
+        }
+
+        // Старая FBX-версия оставлена как резерв для сравнения в редакторе.
+        private void BuildLegacySpaceStation()
+        {
+            if (_stationRoot != null) Destroy(_stationRoot);
+
             _stationRoot = new GameObject("Space Anomaly «Орион-7»");
             Vector3 startPos = ship != null ? ship.transform.position : Vector3.zero;
             Vector3 forward = ship != null ? ship.ForwardWorld : Vector3.forward;
@@ -700,6 +856,9 @@ namespace SpaceVR
 
             // 1. Загрузка высокодетализированной 3D-модели Аномалии из Blender в корень станции
             GameObject model = null;
+            Renderer interiorRenderer = null;
+            _hangarDepth = hangarLength;
+            _hangarInteriorWidth = hangarWidth;
             var stationPrefab = Resources.Load<GameObject>("SpaceVR/Station/Station_Orion7");
             if (stationPrefab != null)
             {
@@ -731,30 +890,56 @@ namespace SpaceVR
                     }
                 }
 
-                // Привязка вращающегося экваториального пояса
-                var beltT = model.transform.Find("Anomaly_Belt");
-                if (beltT != null) _rotatingRing = beltT;
+                // В FBX детали лежат внутри Station_Orion7_Root, поэтому ищем во всей иерархии.
+                _rotatingRing = CockpitControlsAnimator.FindDeep(model.transform, "Anomaly_Belt");
+                var interior = CockpitControlsAnimator.FindDeep(model.transform, "Hangar_Interior");
+                if (interior != null)
+                {
+                    interiorRenderer = interior.GetComponent<Renderer>();
+                    if (interiorRenderer != null)
+                    {
+                        Bounds meshBounds = interiorRenderer.localBounds;
+                        Bounds stationBounds = new Bounds();
+                        for (int i = 0; i < 8; i++)
+                        {
+                            Vector3 corner = meshBounds.center + Vector3.Scale(meshBounds.extents,
+                                new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f));
+                            Vector3 local = _stationRoot.transform.InverseTransformPoint(interiorRenderer.transform.TransformPoint(corner));
+                            if (i == 0) stationBounds = new Bounds(local, Vector3.zero);
+                            else stationBounds.Encapsulate(local);
+                        }
+                        Vector3 size = stationBounds.size;
+                        _hangarDepth = Mathf.Clamp(size.z - 8f, 40f, hangarLength);
+                        _hangarInteriorWidth = Mathf.Clamp(size.x, 24f, hangarWidth);
+                    }
+                }
 
-                // Посадочная площадка в глубине ангара
-                var padT = model.transform.Find("Hangar_Interior");
-                if (padT != null) _landingPad = padT;
-
-                // Настройка тёмных металлических материалов (без слепящего засвета)
                 SetupAnomalyMaterials(model);
 
-                // Ориентируем _hangarEntrance СТРОГО по реальному центру кольца Anomaly_Portal и внутрь станции!
+                // Направление входа берём от портала к реальному центру ангара, а не к корню модели.
                 var portalMesh = CockpitControlsAnimator.FindDeep(model.transform, "Anomaly_Portal");
                 if (portalMesh != null)
                 {
                     var pr = portalMesh.GetComponent<Renderer>();
                     Vector3 portalWorldPos = pr != null ? pr.bounds.center : portalMesh.position;
-                    Vector3 inward = (stationPos - portalWorldPos).normalized;
+                    Vector3 interiorCenter = interiorRenderer != null
+                        ? interiorRenderer.bounds.center
+                        : portalWorldPos - _stationRoot.transform.forward * 50f;
+                    Vector3 inward = interiorCenter - portalWorldPos;
                     if (inward.sqrMagnitude > 0.01f)
-                    {
                         portalGo.transform.SetPositionAndRotation(portalWorldPos, Quaternion.LookRotation(inward, Vector3.up));
-                    }
                 }
             }
+            else
+            {
+                Debug.LogError("[SpaceVR] Не найдена модель Resources/SpaceVR/Station/Station_Orion7");
+            }
+
+            // Отдельная точка посадки: корень Hangar_Interior стоит у входа и для неё не подходит.
+            var landingPad = new GameObject("Hangar_Landing_Pad");
+            landingPad.transform.SetParent(portalGo.transform, false);
+            landingPad.transform.localPosition = new Vector3(0f, -hangarHeight * 0.5f + 1.1f, Mathf.Max(30f, _hangarDepth - 20f));
+            _landingPad = landingPad.transform;
 
             // Закрываем внутреннюю полость станции тёмной ангарной сферой (чтобы не просвечивала на звёзды)
             BuildStationInterior(_stationRoot.transform, portalGo.transform);
@@ -777,6 +962,7 @@ namespace SpaceVR
 
             // Поток частиц втягивающего луча (начинается прямо от кольца портала) и факелы двигателей
             BuildStationParticles(portalGo.transform, _stationRoot.transform);
+            BuildTractorBeam(portalGo.transform);
 
             // Голографический 3D-маркер над Аномалией
             BuildHolographicWaypoint(_stationRoot.transform);
@@ -785,14 +971,172 @@ namespace SpaceVR
             ClearAsteroids(stationPos, 350f);
         }
 
+        private void BuildStationExterior(Transform entrance)
+        {
+            var exterior = new GameObject("Station_Exterior");
+            exterior.transform.SetParent(entrance, false);
+
+            // Три контура придают порталу глубину, центр остаётся полностью открытым для корабля.
+            BuildOctagonalFrame(exterior.transform, "Portal_Armor", 1f, 27f, 4.2f, 7f, _matArmor, false);
+            BuildOctagonalFrame(exterior.transform, "Portal_Light", -2.7f, 25.6f, 0.65f, 0.7f, _matAccent, true);
+            BuildOctagonalFrame(exterior.transform, "Portal_Outer_Frame", 10f, 36f, 3.2f, 12f, _matHull, false);
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                // Боковые жилые и технические секции.
+                MakeHangarPart(exterior.transform, "Station_Side_Arm", new Vector3(side * 48f, 0f, 76f), new Vector3(18f, 28f, 126f), _matHull);
+                MakeHangarPart(exterior.transform, "Station_Armor_Spine", new Vector3(side * 58f, 0f, 72f), new Vector3(4f, 20f, 105f), _matArmor);
+                MakeHangarPart(exterior.transform, "Station_Window_Band", new Vector3(side * 48f, 6f, 12.8f), new Vector3(11f, 1.2f, 0.3f), _matWarning);
+                MakeHangarPart(exterior.transform, "Station_Portal_Strut", new Vector3(side * 38f, 0f, 21f), new Vector3(24f, 7f, 9f), _matArmor);
+
+                // Солнечные крылья вынесены в стороны и не закрывают вход.
+                MakeHangarPart(exterior.transform, "Solar_Truss", new Vector3(side * 79f, 0f, 80f), new Vector3(46f, 3f, 4f), _matArmor);
+                MakeHangarPart(exterior.transform, "Solar_Panel", new Vector3(side * 111f, 0f, 82f), new Vector3(62f, 1.1f, 58f), _matSolar);
+                for (float x = 86f; x <= 136f; x += 10f)
+                {
+                    MakeHangarPart(exterior.transform, "Solar_Grid", new Vector3(side * x, 0.7f, 82f), new Vector3(0.3f, 0.15f, 56f), _matAccent);
+                }
+                for (float z = 58f; z <= 106f; z += 12f)
+                {
+                    MakeHangarPart(exterior.transform, "Solar_Grid", new Vector3(side * 111f, 0.7f, z), new Vector3(60f, 0.15f, 0.3f), _matHull);
+                }
+
+                // Двигательные блоки на корме.
+                MakeHangarPart(exterior.transform, "Station_Engine", new Vector3(side * 48f, -4f, 145f), new Vector3(13f, 13f, 18f), _matArmor);
+                MakeHangarPart(exterior.transform, "Station_Engine_Glow", new Vector3(side * 48f, -4f, 154.2f), new Vector3(8f, 8f, 0.5f), _matWarning);
+            }
+
+            MakeHangarPart(exterior.transform, "Station_Command_Deck", new Vector3(0f, 43f, 78f), new Vector3(34f, 16f, 82f), _matArmor);
+            MakeHangarPart(exterior.transform, "Station_Command_Glass", new Vector3(0f, 43f, 36.8f), new Vector3(26f, 4f, 0.4f), _matAccent);
+            MakeHangarPart(exterior.transform, "Station_Lower_Keel", new Vector3(0f, -42f, 83f), new Vector3(25f, 18f, 95f), _matHull);
+            MakeHangarPart(exterior.transform, "Station_Antenna", new Vector3(0f, 66f, 73f), new Vector3(2f, 32f, 2f), _matArmor);
+            MakeHangarPart(exterior.transform, "Station_Antenna_Light", new Vector3(0f, 82.5f, 73f), new Vector3(3f, 2f, 3f), _matWarning);
+
+            var serviceRing = new GameObject("Station_Service_Ring");
+            serviceRing.transform.SetParent(exterior.transform, false);
+            serviceRing.transform.localPosition = new Vector3(0f, 0f, 116f);
+            BuildOctagonalFrame(serviceRing.transform, "Service_Ring_Armor", 0f, 57f, 2.5f, 3f, _matArmor, false);
+            BuildOctagonalFrame(serviceRing.transform, "Service_Ring_Light", -1.8f, 55f, 0.45f, 0.5f, _matAccent, true);
+            _rotatingRing = serviceRing.transform;
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var strobeGo = new GameObject("Station_Strobe");
+                strobeGo.transform.SetParent(exterior.transform, false);
+                strobeGo.transform.localPosition = new Vector3(side * 58f, 18f, 20f);
+                var strobe = strobeGo.AddComponent<Light>();
+                strobe.type = LightType.Point;
+                strobe.color = new Color(1f, 0.35f, 0.12f);
+                strobe.range = 35f;
+                _strobeLights.Add(strobe);
+            }
+        }
+
+        private void BuildOctagonalFrame(Transform parent, string name, float z, float radius, float thickness, float depth, Material material, bool guidance)
+        {
+            var frame = new GameObject(name);
+            frame.transform.SetParent(parent, false);
+            frame.transform.localPosition = new Vector3(0f, 0f, z);
+            for (int i = 0; i < 8; i++)
+            {
+                float a1 = (i + 0.5f) * Mathf.PI * 2f / 8f;
+                float a2 = (i + 1.5f) * Mathf.PI * 2f / 8f;
+                Vector3 p1 = new Vector3(Mathf.Cos(a1) * radius, Mathf.Sin(a1) * radius, 0f);
+                Vector3 p2 = new Vector3(Mathf.Cos(a2) * radius, Mathf.Sin(a2) * radius, 0f);
+                Vector3 diff = p2 - p1;
+                var part = MakeHangarPart(frame.transform, name + "_Segment", (p1 + p2) * 0.5f, new Vector3(diff.magnitude, thickness, depth), material);
+                part.transform.localRotation = Quaternion.FromToRotation(Vector3.right, diff);
+                if (guidance) _guidanceRenderers.Add(part.GetComponent<Renderer>());
+            }
+        }
+
         private void BuildStationInterior(Transform stationRoot, Transform entrance)
         {
-            // Внутренняя оболочка сферы (Cull Front — видна только изнутри, не закрывает вход снаружи)
+            float length = _hangarDepth;
+            float width = _hangarInteriorWidth;
+            float height = hangarHeight;
+            float floor = -height * 0.5f;
+            var detail = new GameObject("Hangar_Interior_Detail");
+            detail.transform.SetParent(entrance, false);
+
+            MakeHangarPart(detail.transform, "Hangar_Floor", new Vector3(0f, floor, length * 0.5f), new Vector3(width, 0.8f, length), _matHull);
+            MakeHangarPart(detail.transform, "Hangar_Ceiling", new Vector3(0f, -floor, length * 0.5f), new Vector3(width, 0.6f, length), _matHull);
+            MakeHangarPart(detail.transform, "Hangar_Backwall", new Vector3(0f, 0f, length), new Vector3(width, height, 1.2f), _matArmor);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                MakeHangarPart(detail.transform, "Hangar_Wall", new Vector3(side * width * 0.5f, 0f, length * 0.5f), new Vector3(0.8f, height, length), _matHull);
+                MakeHangarPart(detail.transform, "Hangar_Floor_Guide", new Vector3(side * (width * 0.5f - 3f), floor + 0.55f, length * 0.5f), new Vector3(0.32f, 0.18f, length - 4f), _matAccent);
+                MakeHangarPart(detail.transform, "Hangar_Wall_Pipe", new Vector3(side * (width * 0.5f - 0.8f), -6f, length * 0.5f), new Vector3(0.7f, 0.7f, length - 5f), _matArmor);
+            }
+
+            var matGuide = MakeEmitMat("MAT_Hangar_Strip", new Color(0.12f, 0.65f, 0.9f), 1.0f);
+            var matWarm = MakeEmitMat("MAT_Hangar_Warm", new Color(1f, 0.58f, 0.18f), 0.9f);
+            for (float z = 8f; z < length; z += 16f)
+            {
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    MakeHangarPart(detail.transform, "Hangar_Tunnel_Frame", new Vector3(side * (width * 0.5f - 0.9f), 0f, z), new Vector3(1.5f, height, 1.4f), _matArmor);
+                    MakeHangarPart(detail.transform, "Hangar_Wall_Light", new Vector3(side * (width * 0.5f - 1.7f), 3f, z - 0.8f), new Vector3(0.25f, 8f, 0.3f), matGuide);
+                    MakeHangarPart(detail.transform, "Hangar_Service_Crate", new Vector3(side * (width * 0.5f - 4f), floor + 2.3f, z + 5f), new Vector3(4f, 4.5f, 5.5f), _matArmor);
+                    MakeHangarPart(detail.transform, "Hangar_Crate_Mark", new Vector3(side * (width * 0.5f - 4f), floor + 2.5f, z + 2.2f), new Vector3(2.2f, 0.5f, 0.15f), matWarm);
+                }
+                MakeHangarPart(detail.transform, "Hangar_Rib_Top", new Vector3(0f, -floor - 0.8f, z), new Vector3(width, 1.4f, 1.4f), _matArmor);
+                MakeHangarPart(detail.transform, "Hangar_Ceiling_Light", new Vector3(0f, -floor - 1.3f, z), new Vector3(12f, 0.22f, 0.8f), matGuide);
+                MakeHangarPart(detail.transform, "Hangar_Runway_Dash", new Vector3(0f, floor + 0.48f, z), new Vector3(0.5f, 0.12f, 6f), matWarm);
+            }
+
+            float padZ = length - 20f;
+            var circularPad = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            circularPad.name = "Hangar_Circular_Landing_Pad";
+            StripCollider(circularPad);
+            circularPad.transform.SetParent(detail.transform, false);
+            circularPad.transform.localPosition = new Vector3(0f, floor + 0.65f, padZ);
+            circularPad.transform.localScale = new Vector3(10f, 0.55f, 10f);
+            circularPad.GetComponent<Renderer>().sharedMaterial = _matArmor;
+            circularPad.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            for (int ring = 0; ring < 2; ring++)
+            {
+                float radius = ring == 0 ? 10.4f : 7.2f;
+                int segments = ring == 0 ? 40 : 28;
+                Material ringMat = ring == 0 ? matGuide : matWarm;
+                for (int i = 0; i < segments; i++)
+                {
+                    float a1 = i * Mathf.PI * 2f / segments;
+                    float a2 = (i + 1) * Mathf.PI * 2f / segments;
+                    Vector3 p1 = new Vector3(Mathf.Cos(a1) * radius, floor + 1.25f, padZ + Mathf.Sin(a1) * radius);
+                    Vector3 p2 = new Vector3(Mathf.Cos(a2) * radius, floor + 1.25f, padZ + Mathf.Sin(a2) * radius);
+                    Vector3 diff = p2 - p1;
+                    var segment = MakeHangarPart(detail.transform, "Hangar_Circular_Pad_Ring", (p1 + p2) * 0.5f, new Vector3(diff.magnitude, 0.14f, 0.28f), ringMat);
+                    segment.transform.localRotation = Quaternion.FromToRotation(Vector3.right, diff);
+                }
+            }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                MakeHangarPart(detail.transform, "Hangar_Pad_H", new Vector3(side * 3.5f, floor + 1.28f, padZ), new Vector3(0.7f, 0.14f, 8f), matWarm);
+            }
+            MakeHangarPart(detail.transform, "Hangar_Pad_H", new Vector3(0f, floor + 1.28f, padZ), new Vector3(7f, 0.14f, 0.7f), matWarm);
+            MakeHangarPart(detail.transform, "Hangar_Backwall_Light", new Vector3(0f, 8f, length - 0.8f), new Vector3(26f, 0.7f, 0.3f), matGuide);
+
+            for (float z = 18f; z < length; z += 28f)
+            {
+                var lightGo = new GameObject("Hangar_Deck_Light");
+                lightGo.transform.SetParent(detail.transform, false);
+                lightGo.transform.localPosition = new Vector3(0f, -floor - 4f, z);
+                var light = lightGo.AddComponent<Light>();
+                light.type = LightType.Point;
+                light.color = z > padZ - 25f ? new Color(1f, 0.72f, 0.42f) : new Color(0.42f, 0.7f, 1f);
+                light.range = 45f;
+                light.intensity = 1.35f;
+            }
+        }
+
+        private void BuildLegacyStationInterior(Transform stationRoot, Transform entrance)
+        {
             var inner = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             inner.name = "Station_Inner_Shell";
             StripCollider(inner);
             inner.transform.SetParent(stationRoot, false);
-            inner.transform.localPosition = Vector3.zero;
             inner.transform.localScale = Vector3.one * 184f;
 
             var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
@@ -805,32 +1149,139 @@ namespace SpaceVR
                 mat.SetFloat("_Metallic", 0.65f);
                 mat.SetFloat("_Smoothness", 0.30f);
                 mat.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Front);
-                var r = inner.GetComponent<Renderer>();
-                r.sharedMaterial = mat;
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                inner.GetComponent<Renderer>().sharedMaterial = mat;
             }
 
-            // Посадочные направляющие огни внутри ангара (от кольца вглубь)
-            var matGuide = MakeEmitMat("MAT_Hangar_Strip", new Color(0.15f, 0.75f, 0.95f), 1.4f);
+            float length = _hangarDepth;
+            float width = _hangarInteriorWidth;
+            float height = hangarHeight;
+            float floor = -height * 0.5f;
+            var detail = new GameObject("Hangar_Interior_Detail");
+            detail.transform.SetParent(entrance, false);
+
+            // Палуба, потолок, стены и задняя переборка — ангар больше не пустая сфера.
+            MakeHangarPart(detail.transform, "Hangar_Floor", new Vector3(0f, floor, length * 0.5f), new Vector3(width, 0.8f, length), _matHull);
+            MakeHangarPart(detail.transform, "Hangar_Ceiling", new Vector3(0f, -floor, length * 0.5f), new Vector3(width, 0.6f, length), _matHull);
+            MakeHangarPart(detail.transform, "Hangar_Backwall", new Vector3(0f, 0f, length), new Vector3(width, height, 0.8f), _matArmor);
             for (int side = -1; side <= 1; side += 2)
             {
-                var strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                strip.name = side < 0 ? "Hangar_Guide_L" : "Hangar_Guide_R";
-                StripCollider(strip);
-                strip.transform.SetParent(entrance, false);
-                strip.transform.localPosition = new Vector3(side * 12f, -7f, 45f);
-                strip.transform.localScale = new Vector3(0.45f, 0.35f, 80f);
-                var sr = strip.GetComponent<Renderer>();
-                sr.sharedMaterial = matGuide;
-                sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                MakeHangarPart(detail.transform, "Hangar_Wall", new Vector3(side * width * 0.5f, 0f, length * 0.5f), new Vector3(0.6f, height, length), _matHull);
+                MakeHangarPart(detail.transform, "Hangar_Guide", new Vector3(side * (width * 0.5f - 2f), floor + 0.8f, length * 0.5f), new Vector3(0.35f, 0.25f, length - 4f), _matAccent);
             }
+
+            var matGuide = MakeEmitMat("MAT_Hangar_Strip", new Color(0.15f, 0.75f, 0.95f), 1.4f);
+            for (float z = 10f; z < length; z += 20f)
+            {
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    MakeHangarPart(detail.transform, "Hangar_Rib", new Vector3(side * (width * 0.5f - 0.8f), 0f, z), new Vector3(1.2f, height, 1.2f), _matArmor);
+                    MakeHangarPart(detail.transform, "Hangar_Service_Crate", new Vector3(side * (width * 0.5f - 3f), floor + 2f, z + 5f), new Vector3(3.5f, 4f, 5f), _matArmor);
+                }
+                MakeHangarPart(detail.transform, "Hangar_Rib_Top", new Vector3(0f, -floor - 0.8f, z), new Vector3(width, 1.2f, 1.2f), _matArmor);
+                MakeHangarPart(detail.transform, "Hangar_Ceiling_Light", new Vector3(0f, -floor - 1.2f, z), new Vector3(8f, 0.25f, 0.8f), matGuide);
+            }
+
+            float padZ = Mathf.Max(30f, length - 20f);
+            MakeHangarPart(detail.transform, "Hangar_Landing_Deck", new Vector3(0f, floor + 0.8f, padZ), new Vector3(Mathf.Min(18f, width - 6f), 0.8f, 16f), _matArmor);
+            MakeHangarPart(detail.transform, "Hangar_Landing_Mark", new Vector3(0f, floor + 1.25f, padZ), new Vector3(8f, 0.12f, 0.8f), _matWarning);
+
+            for (float z = 20f; z < length; z += 30f)
+            {
+                var lightGo = new GameObject("Hangar_Deck_Light");
+                lightGo.transform.SetParent(detail.transform, false);
+                lightGo.transform.localPosition = new Vector3(0f, -floor - 3f, z);
+                var light = lightGo.AddComponent<Light>();
+                light.type = LightType.Point;
+                light.color = new Color(0.32f, 0.72f, 1f);
+                light.range = 42f;
+                light.intensity = 1.8f;
+            }
+        }
+
+        private GameObject MakeHangarPart(Transform parent, string name, Vector3 position, Vector3 scale, Material material)
+        {
+            var part = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            part.name = name;
+            StripCollider(part);
+            part.transform.SetParent(parent, false);
+            part.transform.localPosition = position;
+            part.transform.localScale = scale;
+            var renderer = part.GetComponent<Renderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return part;
+        }
+
+        private void BuildTractorBeam(Transform entrance)
+        {
+            _tractorBeamLine = CreateBeamLine(entrance, "TractorBeam_Line", _matBeam, 2.1f);
+            var coreMat = new Material(_matBeam) { name = "Station_TractorBeam_Core" };
+            var coreColor = new Color(0.72f, 0.97f, 1f, 0.92f);
+            coreMat.color = coreColor;
+            if (coreMat.HasProperty("_BaseColor")) coreMat.SetColor("_BaseColor", coreColor);
+            _tractorBeamCore = CreateBeamLine(entrance, "TractorBeam_Core", coreMat, 0.48f);
+        }
+
+        private LineRenderer CreateBeamLine(Transform entrance, string name, Material material, float width)
+        {
+            var beam = new GameObject(name);
+            beam.transform.SetParent(entrance, false);
+            var line = beam.AddComponent<LineRenderer>();
+            line.useWorldSpace = true;
+            line.positionCount = 13;
+            line.widthMultiplier = width;
+            line.widthCurve = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(0.55f, 0.7f), new Keyframe(1f, 0f));
+            line.numCornerVertices = 4;
+            line.numCapVertices = 4;
+            line.sharedMaterial = material;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            line.receiveShadows = false;
+            beam.SetActive(false);
+            return line;
+        }
+
+        private void SetTractorBeamActive(bool active)
+        {
+            if (!active && EngineAudio.Instance != null) EngineAudio.Instance.StopTractorHum();
+            if (_tractorBeamLine != null) _tractorBeamLine.gameObject.SetActive(active);
+            if (_tractorBeamCore != null) _tractorBeamCore.gameObject.SetActive(active);
+            if (active) UpdateTractorBeam();
+            if (_tractorParticles != null)
+            {
+                if (active) _tractorParticles.Play();
+                else _tractorParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+        }
+
+        private void UpdateTractorBeam()
+        {
+            if (_tractorBeamLine == null || ship == null || _hangarEntrance == null) return;
+
+            float depth = _hangarEntrance.InverseTransformPoint(ship.transform.position).z;
+            Vector3 start = depth < 14f || _landingPad == null
+                ? _hangarEntrance.TransformPoint(new Vector3(0f, 5f, 18f))
+                : _landingPad.position + _hangarEntrance.up * 5f;
+            Vector3 end = ship.transform.position + _hangarEntrance.forward * 6f + _hangarEntrance.up * 1.5f;
+            if ((start - end).sqrMagnitude < 4f) start = end + _hangarEntrance.forward * 8f;
+
+            for (int i = 0; i < _tractorBeamLine.positionCount; i++)
+            {
+                float t = i / (float)(_tractorBeamLine.positionCount - 1);
+                float envelope = Mathf.Sin(t * Mathf.PI);
+                float wave = Mathf.Sin(Time.time * 16f - t * 15f) * 0.32f * envelope;
+                Vector3 point = Vector3.Lerp(start, end, t) + _hangarEntrance.right * wave;
+                _tractorBeamLine.SetPosition(i, point);
+                if (_tractorBeamCore != null) _tractorBeamCore.SetPosition(i, point);
+            }
+            _tractorBeamLine.widthMultiplier = 2.1f + Mathf.Sin(Time.time * 10f) * 0.25f;
+            if (_tractorBeamCore != null) _tractorBeamCore.widthMultiplier = 0.48f;
         }
 
         private void BuildApproachGateGuides(Transform entrance)
         {
-            float[] distances = { -22f, -46f };
-            float[] scales = { 1.05f, 1.25f };
-            var subtleMat = MakeEmitMat("MAT_Gate_Subtle", new Color(0.18f, 0.85f, 1.0f), 1.4f);
+            float[] distances = { -22f, -46f, -78f };
+            float[] scales = { 1.05f, 1.25f, 1.48f };
+            var subtleMat = MakeEmitMat("MAT_Gate_Subtle", new Color(0.18f, 0.85f, 1.0f), 0.9f);
 
             for (int i = 0; i < distances.Length; i++)
             {
@@ -874,9 +1325,9 @@ namespace SpaceVR
             keyLight.type = LightType.Point;
             keyLight.color = new Color(0.95f, 0.96f, 1.0f);
             keyLight.range = 420f;
-            keyLight.intensity = 2.0f;
+            keyLight.intensity = 3.2f;
 
-            // Мягкий холодный контровой свет с другой стороны сферы
+            // Мягкий холодный контровой свет выделяет корпус и солнечные крылья.
             var rimLightGo = new GameObject("Station_Rim_Light");
             rimLightGo.transform.SetParent(root, false);
             rimLightGo.transform.localPosition = new Vector3(110f, -60f, 140f);
@@ -884,7 +1335,44 @@ namespace SpaceVR
             rimLight.type = LightType.Point;
             rimLight.color = new Color(0.28f, 0.62f, 1.0f);
             rimLight.range = 400f;
-            rimLight.intensity = 1.1f;
+            rimLight.intensity = 1.5f;
+        }
+
+        private void BuildHelixHangarLighting(Transform entrance)
+        {
+            float[] depths = { 18f, 48f, 78f, 108f };
+            foreach (float depth in depths)
+            {
+                var lightGo = new GameObject($"Helix_Hangar_Light_{depth:F0}");
+                lightGo.transform.SetParent(entrance, false);
+                lightGo.transform.localPosition = new Vector3(0f, 10f, depth);
+                var light = lightGo.AddComponent<Light>();
+                light.type = LightType.Point;
+                light.color = new Color(0.48f, 0.72f, 1f);
+                light.range = 43f;
+                light.intensity = 2.8f;
+                light.shadows = LightShadows.None;
+            }
+
+            var padLightGo = new GameObject("Helix_Landing_Pad_Light");
+            padLightGo.transform.SetParent(entrance, false);
+            padLightGo.transform.localPosition = new Vector3(0f, -5f, 110f);
+            var padLight = padLightGo.AddComponent<Light>();
+            padLight.type = LightType.Point;
+            padLight.color = new Color(1f, 0.68f, 0.34f);
+            padLight.range = 28f;
+            padLight.intensity = 2.2f;
+            padLight.shadows = LightShadows.None;
+
+            var rearLightGo = new GameObject("Helix_Rear_Bulkhead_Light");
+            rearLightGo.transform.SetParent(entrance, false);
+            rearLightGo.transform.localPosition = new Vector3(0f, 1f, 121f);
+            var rearLight = rearLightGo.AddComponent<Light>();
+            rearLight.type = LightType.Point;
+            rearLight.color = new Color(0.62f, 0.80f, 1f);
+            rearLight.range = 32f;
+            rearLight.intensity = 5f;
+            rearLight.shadows = LightShadows.None;
         }
 
         private void SetupAnomalyMaterials(GameObject model)
@@ -908,8 +1396,8 @@ namespace SpaceVR
 
             var pbrStripesRed = MakeLitMat("MAT_Anomaly_Stripes_Red", new Color(0.42f, 0.07f, 0.08f), 0.30f, 0.38f);
             var pbrMachinery = MakeLitMat("MAT_Anomaly_Machinery", new Color(0.08f, 0.09f, 0.12f), 0.78f, 0.40f);
-            var emitPortal = MakeEmitMat("MAT_Anomaly_Portal_Glow", new Color(0.18f, 0.85f, 1.0f), 1.6f);
-            var emitGreen = MakeEmitMat("MAT_Anomaly_Green", new Color(0.15f, 0.90f, 0.35f), 1.8f);
+            var emitPortal = MakeEmitMat("MAT_Anomaly_Portal_Glow", new Color(0.18f, 0.85f, 1.0f), 0.55f);
+            var emitGreen = MakeEmitMat("MAT_Anomaly_Green", new Color(0.15f, 0.90f, 0.35f), 0.65f);
             var emitEngine = MakeEmitMat("MAT_Anomaly_Engine_Glow", new Color(1.0f, 0.48f, 0.06f), 2.5f);
             var emitAmber = MakeEmitMat("MAT_Anomaly_Amber_Light", new Color(0.95f, 0.72f, 0.2f), 1.5f);
             var emitWindows = MakeEmitMat("MAT_Anomaly_Windows", new Color(0.95f, 0.80f, 0.35f), 1.3f);
@@ -1040,6 +1528,7 @@ namespace SpaceVR
 
             var ps = tractorGo.AddComponent<ParticleSystem>();
             var main = ps.main;
+            main.playOnAwake = false;
             main.simulationSpace = ParticleSystemSimulationSpace.Local;
             main.startLifetime = 2.4f;
             main.startSpeed = 36f;
@@ -1061,26 +1550,36 @@ namespace SpaceVR
             psr.velocityScale = 0.08f;
             psr.lengthScale = 2.5f;
             if (pMat != null) psr.sharedMaterial = pMat;
+            _tractorParticles = ps;
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
-            // 2. Ионные факелы двигателей станции (снизу/сзади сферы)
-            var engGo = new GameObject("Anomaly_Engine_Plumes");
-            engGo.transform.SetParent(stationRoot, false);
-            engGo.transform.localPosition = new Vector3(0f, -95f, 45f);
-            engGo.transform.localRotation = Quaternion.Euler(70f, 0f, 0f);
+            // 2. Четыре ионных факела совпадают с соплами на корме Helix Station.
+            var enginePositions = new[]
+            {
+                new Vector3(-20f, -8f, 145f), new Vector3(-20f, 10f, 145f),
+                new Vector3(20f, -8f, 145f), new Vector3(20f, 10f, 145f)
+            };
+            foreach (Vector3 enginePosition in enginePositions)
+            {
+                var engGo = new GameObject("Anomaly_Engine_Plume");
+                engGo.transform.SetParent(stationRoot, false);
+                engGo.transform.localPosition = enginePosition;
+                engGo.transform.localRotation = Quaternion.identity;
 
-            var eps = engGo.AddComponent<ParticleSystem>();
-            var emain = eps.main;
-            emain.simulationSpace = ParticleSystemSimulationSpace.Local;
-            emain.startLifetime = 1.4f;
-            emain.startSpeed = 42f;
-            emain.startSize = new ParticleSystem.MinMaxCurve(3.5f, 7.5f);
-            emain.startColor = new Color(1.0f, 0.52f, 0.14f, 0.45f);
-            emain.maxParticles = 120;
+                var eps = engGo.AddComponent<ParticleSystem>();
+                var emain = eps.main;
+                emain.simulationSpace = ParticleSystemSimulationSpace.Local;
+                emain.startLifetime = 0.9f;
+                emain.startSpeed = 22f;
+                emain.startSize = new ParticleSystem.MinMaxCurve(1.2f, 2.8f);
+                emain.startColor = new Color(0.12f, 0.72f, 1f, 0.38f);
+                emain.maxParticles = 80;
 
-            var eem = eps.emission; eem.rateOverTime = 50f;
-            var esh = eps.shape; esh.shapeType = ParticleSystemShapeType.Cone; esh.angle = 14f; esh.radius = 14f;
-            var epsr = engGo.GetComponent<ParticleSystemRenderer>();
-            if (pMat != null) epsr.sharedMaterial = pMat;
+                var eem = eps.emission; eem.rateOverTime = 30f;
+                var esh = eps.shape; esh.shapeType = ParticleSystemShapeType.Cone; esh.angle = 4f; esh.radius = 2.6f;
+                var epsr = engGo.GetComponent<ParticleSystemRenderer>();
+                if (pMat != null) epsr.sharedMaterial = pMat;
+            }
         }
 
         private void ClearAsteroids(Vector3 center, float radius)

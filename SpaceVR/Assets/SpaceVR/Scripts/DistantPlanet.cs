@@ -32,8 +32,12 @@ namespace SpaceVR
 
         private void BuildPlanet()
         {
-            var lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            var unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Transparent");
+            var lit = Shader.Find("Universal Render Pipeline/Lit");
+            // URP/Unlit может не попасть в билд при создании материала только через Shader.Find.
+            // Particles/Unlit уже используется лучом станции и поддерживает прозрачность в собранной игре.
+            var unlit = Shader.Find("Universal Render Pipeline/Particles/Unlit")
+                ?? Shader.Find("Universal Render Pipeline/Unlit")
+                ?? Shader.Find("Sprites/Default");
 
             // 1. Тело планеты
             var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -44,9 +48,10 @@ namespace SpaceVR
             _planetBody = sphere.transform;
 
             var texPlanet = Resources.Load<Texture2D>("SpaceVR/Textures/TEX_Planet_Albedo");
-            if (lit != null)
+            var bodyShader = lit != null ? lit : unlit;
+            if (bodyShader != null)
             {
-                var mat = new Material(lit);
+                var mat = new Material(bodyShader);
                 if (texPlanet != null)
                 {
                     mat.mainTexture = texPlanet;

@@ -59,12 +59,15 @@ namespace SpaceVR
         public static TMP_FontAsset GetTMPFont()
         {
             if (_cachedTmpFont != null) return _cachedTmpFont;
-            Font osFont = null;
-            try
+            Font osFont = Resources.Load<Font>("SpaceVR/Fonts/LiberationSans");
+            if (osFont == null)
             {
-                osFont = Font.CreateDynamicFontFromOSFont(new[] { "Segoe UI", "Arial", "Liberation Sans", "DejaVu Sans" }, 64);
+                try
+                {
+                    osFont = Font.CreateDynamicFontFromOSFont(new[] { "Segoe UI", "Arial", "Liberation Sans", "DejaVu Sans" }, 64);
+                }
+                catch { }
             }
-            catch { }
             if (osFont == null) osFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (osFont != null) _cachedTmpFont = TMP_FontAsset.CreateFontAsset(osFont);
             return _cachedTmpFont;
@@ -598,7 +601,7 @@ namespace SpaceVR
                 _mainHeaderStatus.text = "ALERT";
                 _mainHeaderStatus.color = danger;
                 _mainStatusBadge.color = new Color(danger.r, danger.g, danger.b, 0.25f);
-                _mainFaultBanner.text = blink ? $"▲ {ShipMalfunctions.Name(m.Active)} [R / ↵]" : "";
+                _mainFaultBanner.text = blink ? $"▲ {ShipMalfunctions.Name(m.Active)} [R / ENTER]" : "";
                 _mainFaultBanner.color = danger;
             }
             else if (ship.Boost)
