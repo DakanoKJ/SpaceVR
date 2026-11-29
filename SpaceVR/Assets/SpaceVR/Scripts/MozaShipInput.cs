@@ -9,8 +9,9 @@ namespace SpaceVR
     /// Руль MOZA → корабль.
     /// Руль — крен (и немного рыскания), газ/тормоз — педали, тангаж — подрулевые лепестки и левая крестовина.
     /// Кнопки обода ES: A — форсаж, Start — выровнять корабль, Menu — сбросить вид шлема,
-    /// Home — аварийная остановка платформы, N — перезагрузка систем,
-    /// правый энкодер (47–48) — крутилка кабины, левый энкодер (45–46) — помощь в полёте.
+    /// Home — аварийная остановка платформы, N — перезагрузка систем, P — продувка, R — рестарт с экрана результатов.
+    /// В меню: крестовина — навигация, A — подтвердить, B — назад.
+    /// Правый энкодер (47–48) — крутилка кабины, левый энкодер (45–46) — помощь в полёте.
     /// Без руля ничего не делает — работает клавиатура. Поле simulate — проверка без руля.
     /// Отдача руля не нужна: база MOZA держит центрирование сама.
     /// </summary>
@@ -62,6 +63,7 @@ namespace SpaceVR
         public bool Boost { get; private set; }
         public bool HasInput { get; private set; }
         private bool Down(string name) => _pressed.Contains(name) && !_prevPressed.Contains(name);
+        public bool WasPressed(string name) => Down(name);
         private float _pitch;
 
         private void Awake()
@@ -96,6 +98,8 @@ namespace SpaceVR
                 Add("BTN_LeftShift", MozaWheelInput.GetButton(MozaButton.LeftPaddle));
                 Add("BTN_RightShift", MozaWheelInput.GetButton(MozaButton.RightPaddle));
                 Add("BTN_Return", MozaWheelInput.GetButton(MozaButton.N));
+                Add("BTN_Purge", MozaWheelInput.GetButton(MozaButton.P));
+                Add("BTN_Restart", MozaWheelInput.GetButton(MozaButton.R));
                 Add("BTN_Share", MozaWheelInput.GetButton(MozaButton.Start));
                 Add("BTN_Options", MozaWheelInput.GetButton(MozaButton.Menu));
                 Add("BTN_Home", MozaWheelInput.GetButton(MozaButton.Home));
@@ -145,7 +149,8 @@ namespace SpaceVR
             if (Down("BTN_Home") && PlatformMotionCue.Instance != null) PlatformMotionCue.Instance.ToggleEmergencyStop();
             if (Down("BTN_Plus")) ship.flightAssist = Mathf.Min(3f, ship.flightAssist + 0.2f);
             if (Down("BTN_Minus")) ship.flightAssist = Mathf.Max(0f, ship.flightAssist - 0.2f);
-            if (Down("BTN_Return") && ShipMalfunctions.Instance != null) ShipMalfunctions.Instance.StartReboot();
+            bool menuOpen = GameMenuManager.Instance != null && GameMenuManager.Instance.CurrentState != GameMenuManager.MenuState.Hidden;
+            if (!menuOpen && Down("BTN_Return") && ShipMalfunctions.Instance != null) ShipMalfunctions.Instance.StartReboot();
         }
 
         private void Add(string name, bool on) { if (on) _pressed.Add(name); }

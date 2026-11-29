@@ -4,7 +4,7 @@ namespace SpaceVR
 {
     /// <summary>
     /// Прочность корпуса. Удар отнимает (Δv − порог) × damagePerMs.
-    /// При нуле — корабль «разрушен»: через паузу возвращается на старт целым.
+    /// При нуле — корабль «разрушен»: в свободных режимах возвращается на старт, в миссии ждёт явного рестарта.
     /// </summary>
     [RequireComponent(typeof(ShipFlightController))]
     public class ShipDamage : MonoBehaviour
@@ -13,6 +13,8 @@ namespace SpaceVR
         [Tooltip("Удары мягче этого (м/с) не повреждают")] public float safeDeltaV = 1.5f;
         [Tooltip("Урон за каждый м/с удара сверх порога")] public float damagePerMs = 4f;
         [Tooltip("Пауза после разрушения, с")] public float respawnDelay = 3f;
+        [Tooltip("Автоматически восстанавливать корабль после разрушения. В сюжетной миссии отключается.")]
+        public bool autoRespawn = true;
 
         public float Hull { get; private set; }
         public float Hull01 => maxHull > 0 ? Hull / maxHull : 0f;
@@ -77,7 +79,7 @@ namespace SpaceVR
 
         private void Update()
         {
-            if (Destroyed && Time.time >= _respawnAt) Respawn();
+            if (autoRespawn && Destroyed && Time.time >= _respawnAt) Respawn();
         }
 
         public void Respawn()

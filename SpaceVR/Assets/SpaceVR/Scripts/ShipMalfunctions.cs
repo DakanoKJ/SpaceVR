@@ -161,8 +161,11 @@ namespace SpaceVR
         private void Update()
         {
             bool dead = _damage != null && _damage.Destroyed;
+            bool menuOpen = GameMenuManager.Instance != null && GameMenuManager.Instance.CurrentState != GameMenuManager.MenuState.Hidden;
             var kb = Keyboard.current;
-            if (!dead && kb != null && kb[rebootKey].wasPressedThisFrame) StartReboot();
+            bool rebootInput = kb != null && kb[rebootKey].wasPressedThisFrame;
+            rebootInput |= ThrustMasterInput.Instance != null && ThrustMasterInput.Instance.RebootPressed;
+            if (!dead && !menuOpen && rebootInput) StartReboot();
 
             float t = Time.time;
             float dmg = _damage != null ? 1f - _damage.Hull01 : 0f;

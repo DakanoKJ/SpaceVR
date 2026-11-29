@@ -46,7 +46,8 @@ namespace SpaceVR
         [Header("Безопасность и отладка")]
         public bool emergencyStop;
         public Key emergencyKey = Key.Backspace;
-        public bool showIndicator = true;
+        [Tooltip("Экранный отладочный индикатор; в обычной игре выключен")]
+        public bool showIndicator;
 
         /// <summary>Команда кресла, град: тангаж &gt; 0 — кресло назад (нос вверх), крен &gt; 0 — вправо.</summary>
         public float Pitch { get; private set; }

@@ -1205,7 +1205,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SpaceVR.ReactorDeliveryMission
   ship: {fileID: 999271303}
-  stationDistance: 1600
+  stationDistance: 4000
   hangarLength: 160
   hangarWidth: 60
   hangarHeight: 32
@@ -1244,7 +1244,7 @@ MonoBehaviour:
   send4DOF: 1
   emergencyStop: 0
   emergencyKey: 65
-  showIndicator: 1
+  showIndicator: 0
 --- !u!114 &1647426058
 MonoBehaviour:
   m_ObjectHideFlags: 0

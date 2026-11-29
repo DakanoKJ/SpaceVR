@@ -137,7 +137,6 @@ namespace SpaceVR
                     _parts[i].position = c + p;
                     changed = true;
                 }
-                _parts[i].remainingLifetime = 1e6f;
             }
             if (changed) _ps.SetParticles(_parts, n);
         }

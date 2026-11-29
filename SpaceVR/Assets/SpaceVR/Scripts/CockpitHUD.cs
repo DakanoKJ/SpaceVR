@@ -13,7 +13,7 @@ namespace SpaceVR
     {
         public ShipFlightController ship;
         public Text main, left, right, console;
-        [Tooltip("Обновлений в секунду")] public float rate = 20f;
+        [Tooltip("Обновлений в секунду")] public float rate = 15f;
         public Color color = new Color(0.22f, 0.91f, 1.00f);     // неоново-голубой (Cyan)
         public Color warn = new Color(1.00f, 0.70f, 0.14f);      // янтарный (Amber)
         public Color danger = new Color(1.00f, 0.23f, 0.30f);    // критический красный
@@ -39,7 +39,7 @@ namespace SpaceVR
         // SCR_Main
         private TextMeshProUGUI _mainHeaderStatus, _mainSpeedVal, _mainNavText, _mainFaultBanner;
         private TextMeshProUGUI _mainThrustPct, _mainReactorPct;
-        private Image _mainStatusBadge, _mainThrustFill, _mainReactorFill, _mainHorizonLine;
+        private Image _mainStatusBadge, _mainThrustFill, _mainReactorFill, _mainHorizonLine, _mainNavDotImg;
         private RectTransform _mainHorizonRt, _mainNavDotRt;
 
         // SCR_Left
@@ -297,6 +297,7 @@ namespace SpaceVR
 
             // Маркер цели на авиагоризонте
             var navDot = AddImg(attPanel, "TargetDot", warn);
+            _mainNavDotImg = navDot;
             _mainNavDotRt = navDot.rectTransform;
             _mainNavDotRt.anchorMin = _mainNavDotRt.anchorMax = new Vector2(0.5f, 0.48f);
             _mainNavDotRt.sizeDelta = new Vector2(18f, 18f);
@@ -624,6 +625,7 @@ namespace SpaceVR
 
             // Реактор и Навигация
             var rdm = ReactorDeliveryMission.Instance;
+            if (rdm != null && !rdm.isActiveAndEnabled) rdm = null;
             if (rdm != null)
             {
                 float stab01 = Mathf.Clamp01(rdm.ReactorStability / 100f);
@@ -639,15 +641,28 @@ namespace SpaceVR
                     float x = Vector3.Dot(d, ship.RightWorld), y = Vector3.Dot(d, ship.UpWorld), z = Vector3.Dot(d, ship.ForwardWorld);
                     bool aligned = z > 0 && Mathf.Abs(x) < z * 0.15f && Mathf.Abs(y) < z * 0.15f;
                     string arrow = aligned ? "●" : Mathf.Abs(x) > Mathf.Abs(y) ? (x > 0 ? "►" : "◄") : (y > 0 ? "▲" : "▼");
-                    _mainNavText.text = $"СТАНЦИЯ  {arrow}  {rdm.DistanceToStation:0} м";
-                    _mainNavText.color = aligned ? GoodGreen : color;
+                    bool approach = rdm.State == ReactorDeliveryMission.MissionState.Approach && rdm.DistanceToStation <= rdm.approachDistance;
+                    if (approach)
+                    {
+                        string metric = !rdm.DockingSpeedOk ? $"{ship.Speed:0}/{rdm.maxDockingSpeed:0} М/С"
+                            : !rdm.DockingCourseOk ? $"{rdm.DockingAngleError:0}°"
+                            : !rdm.DockingOffsetOk ? $"{rdm.DockingLateralOffset:0} М"
+                            : $"{ship.Speed:0} М/С";
+                        _mainNavText.text = $"{rdm.ApproachHint}  {metric}";
+                        _mainNavText.color = rdm.DockingCaptureAllowed ? GoodGreen : warn;
+                    }
+                    else
+                    {
+                        _mainNavText.text = $"СТАНЦИЯ  {arrow}  {rdm.DistanceToStation:0} м";
+                        _mainNavText.color = aligned ? GoodGreen : color;
+                    }
 
                     if (_mainNavDotRt != null)
                     {
                         float nx = Mathf.Clamp(x / Mathf.Max(1f, Mathf.Abs(z)), -1f, 1f);
                         float ny = Mathf.Clamp(y / Mathf.Max(1f, Mathf.Abs(z)), -1f, 1f);
                         _mainNavDotRt.anchoredPosition = new Vector2(nx * 140f, ny * 90f);
-                        _mainNavDotRt.GetComponent<Image>().color = aligned ? GoodGreen : (z < 0 ? danger : warn);
+                        _mainNavDotImg.color = aligned ? GoodGreen : (z < 0 ? danger : warn);
                     }
                 }
             }
@@ -693,6 +708,7 @@ namespace SpaceVR
             }
 
             var rdm = ReactorDeliveryMission.Instance;
+            if (rdm != null && !rdm.isActiveAndEnabled) rdm = null;
             if (rdm != null)
             {
                 float t01 = Mathf.Clamp01((rdm.CoreTemperature - 200f) / 800f);
@@ -702,7 +718,7 @@ namespace SpaceVR
                 _leftTempVal.text = $"{rdm.CoreTemperature:0}°C";
                 _leftTempVal.color = tc;
 
-                _leftCoolantVal.text = rdm.PurgeReady ? "ОХЛАДИТЕЛЬ: ГОТОВ [C / BTN2]" : $"ОХЛАЖДЕНИЕ: {rdm.PurgeCooldownLeft:0} с";
+                _leftCoolantVal.text = rdm.PurgeReady ? "ОХЛАДИТЕЛЬ: ГОТОВ [C / P / BTN2]" : $"ОХЛАЖДЕНИЕ: {rdm.PurgeCooldownLeft:0} с";
                 _leftCoolantVal.color = rdm.PurgeReady ? GoodGreen : TextDim;
             }
             else
@@ -755,6 +771,7 @@ namespace SpaceVR
             if (_consoleMissionVal == null) return;
 
             var rdm = ReactorDeliveryMission.Instance;
+            if (rdm != null && !rdm.isActiveAndEnabled) rdm = null;
             if (rdm != null)
             {
                 _consoleHeader.text = "MISSION // REACTOR";
@@ -769,7 +786,7 @@ namespace SpaceVR
                 }
                 else
                 {
-                    _consoleCoolantFill.fillAmount = Mathf.Clamp01(1f - rdm.PurgeCooldownLeft / 12f);
+                    _consoleCoolantFill.fillAmount = Mathf.Clamp01(1f - rdm.PurgeCooldownLeft / Mathf.Max(0.1f, rdm.purgeCooldown));
                     _consoleCoolantFill.color = warn;
                     _consoleSubVal.text = $"{rdm.PurgeCooldownLeft:0} с";
                     _consoleSubVal.color = warn;

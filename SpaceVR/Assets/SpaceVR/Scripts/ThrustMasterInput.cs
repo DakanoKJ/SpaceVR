@@ -67,6 +67,8 @@ namespace SpaceVR
         public float BrakePedal { get; private set; }
         public bool Boost { get; private set; }
         public bool CoolantPurgePressed { get; private set; }
+        public bool RebootPressed { get; private set; }
+        public Vector2 MenuAxes { get; private set; }
         public bool HasInput { get; private set; }
         public bool IsPressed(string name) => (name == "BTN_LeftShift" && Boost);
 
@@ -194,7 +196,15 @@ namespace SpaceVR
             if (ship == null) ship = FindAnyObjectByType<ShipFlightController>();
 
             Active = simulate || IsConnected;
-            if (!Active) return;
+            if (!Active)
+            {
+                Boost = false;
+                CoolantPurgePressed = false;
+                RebootPressed = false;
+                MenuAxes = Vector2.zero;
+                HasInput = false;
+                return;
+            }
 
             float rawPitch = 0f;
             float rawRoll = 0f;
@@ -203,6 +213,7 @@ namespace SpaceVR
             float rawBrake = 0f;
             bool rawBoost = false;
             bool rawPurge = false;
+            bool rawReboot = false;
 
             if (_targetDevice != null)
             {
@@ -244,7 +255,7 @@ namespace SpaceVR
                 }
 
                 if (_button2Control != null) rawPurge |= _button2Control.wasPressedThisFrame;
-                if (_button3Control != null) rawPurge |= _button3Control.wasPressedThisFrame;
+                if (_button3Control != null) rawReboot |= _button3Control.wasPressedThisFrame;
             }
 
             if (simulate)
@@ -275,6 +286,8 @@ namespace SpaceVR
                 if (kb.rightArrowKey.isPressed || kb.eKey.isPressed) { rawYaw += 1f; kbActive = true; }
             }
 
+            MenuAxes = new Vector2(rawRoll, rawPitch);
+
             // --- Обработка мертвой зоны и кривой (Expo) ---
             rawPitch = ApplyDeadzoneAndExpo(rawPitch);
             rawRoll = ApplyDeadzoneAndExpo(rawRoll);
@@ -298,10 +311,11 @@ namespace SpaceVR
             ThrottlePedal = Mathf.Clamp01(rawThrottle);
             BrakePedal = Mathf.Clamp01(rawBrake);
             CoolantPurgePressed = rawPurge;
+            RebootPressed = rawReboot;
 
             bool sliderMoved = _sliderControl != null && _prevThrottle >= 0f && Mathf.Abs(ThrottlePedal - _prevThrottle) > 0.015f;
             _prevThrottle = ThrottlePedal;
-            HasInput = Mathf.Abs(pitch) > 0.02f || Mathf.Abs(roll) > 0.02f || Mathf.Abs(yaw) > 0.02f || Boost || CoolantPurgePressed || sliderMoved;
+            HasInput = Mathf.Abs(pitch) > 0.02f || Mathf.Abs(roll) > 0.02f || Mathf.Abs(yaw) > 0.02f || Boost || CoolantPurgePressed || RebootPressed || sliderMoved;
 
             // Если нет InputManager, передаем в корабль напрямую
             if (InputManager.Instance == null && ship != null && (IsConnected || simulate || kbActive))

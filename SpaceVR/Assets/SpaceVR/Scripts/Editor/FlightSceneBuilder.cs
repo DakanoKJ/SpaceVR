@@ -158,7 +158,7 @@ namespace SpaceVR.EditorTools
             EditorBuildSettings.scenes = list.ToArray();
             Selection.activeGameObject = shipRoot.gameObject;
             Debug.Log("[SpaceVR] Сцена полёта собрана: " + ScenePath +
-                      "\nУправление без руля: W/S — газ/тормоз, A/D — крен, ↑/↓ — тангаж, Q/E или ←/→ — рыскание, Z/C — смещение. " +
+                      "\nУправление без руля: W/S — газ/тормоз, A/D — крен, ↑/↓ — тангаж, Q/E или ←/→ — рыскание, Z/X — смещение. " +
                       "Без шлема: обзор с зажатой правой кнопкой мыши.");
         }
 

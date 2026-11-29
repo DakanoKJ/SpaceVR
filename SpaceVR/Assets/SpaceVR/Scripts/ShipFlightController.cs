@@ -192,7 +192,7 @@ namespace SpaceVR
                 if (kb.leftArrowKey.isPressed || kb.qKey.isPressed) { yaw -= 1f; kbActive = true; }
                 if (kb.rightArrowKey.isPressed || kb.eKey.isPressed) { yaw += 1f; kbActive = true; }
                 if (kb.zKey.isPressed) { str -= 1f; kbActive = true; }
-                if (kb.cKey.isPressed) { str += 1f; kbActive = true; }
+                if (kb.xKey.isPressed) { str += 1f; kbActive = true; }
             }
 
             var gp = Gamepad.current;

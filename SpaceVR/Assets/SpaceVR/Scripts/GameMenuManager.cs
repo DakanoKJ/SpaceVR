@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.EventSystems;
 using UnityEngine.XR;
 using TMPro;
 
@@ -76,6 +78,13 @@ namespace SpaceVR
 
         private TMP_FontAsset _tmpFont;
 
+        private readonly List<Button> _navButtons = new List<Button>();
+        private int _navIndex = -1;
+        private int _lastNavDirection;
+        private float _nextNavTime;
+        private bool _prevSubmit;
+        private bool _prevCancel;
+
         private void Awake()
         {
             Instance = this;
@@ -115,37 +124,106 @@ namespace SpaceVR
 
         private void Update()
         {
-            // Открытие / закрытие меню по Esc
-            if (Keyboard.current != null && Keyboard.current[toggleKey].wasPressedThisFrame)
-            {
-                if (CurrentState == MenuState.Hidden)
-                {
-                    OpenMainMenu();
-                }
-                else if (CurrentState == MenuState.Settings)
-                {
-                    OpenMainMenu();
-                }
-                else if (CurrentState == MenuState.MainMenu)
-                {
-                    CloseAll();
-                }
-            }
+            UpdateMenuInput();
 
-            // Живой монитор калибровки осей на экране настроек
             if (CurrentState == MenuState.Settings && _txtLiveMonitor != null)
-            {
                 UpdateLiveMonitor();
+        }
+
+        private void UpdateMenuInput()
+        {
+            var kb = Keyboard.current;
+            var gp = Gamepad.current;
+
+            bool cancelHeld = kb != null && kb[toggleKey].wasPressedThisFrame;
+            cancelHeld |= gp != null && gp.buttonEast.wasPressedThisFrame;
+            cancelHeld |= _moza != null && _moza.WasPressed("BTN_East");
+            cancelHeld |= _thrustmaster != null && CurrentState != MenuState.Hidden && _thrustmaster.RebootPressed;
+            bool cancelPressed = cancelHeld && !_prevCancel;
+            _prevCancel = cancelHeld;
+
+            if (cancelPressed)
+            {
+                HandleCancel();
+                _prevSubmit = true; // не активировать кнопку в том же кадре, что и Cancel
+                return;
             }
 
-            // Быстрый рестарт на экране концовки по пробелу
-            if (CurrentState == MenuState.MissionDebriefing)
+            bool restartPressed = CurrentState == MenuState.MissionDebriefing &&
+                ((kb != null && kb.rKey.wasPressedThisFrame) ||
+                 (gp != null && gp.buttonNorth.wasPressedThisFrame) ||
+                 (_moza != null && _moza.WasPressed("BTN_Restart")));
+            if (restartPressed)
             {
-                if ((Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame) ||
-                    (_thrustmaster != null && _thrustmaster.Boost))
+                RestartCurrentMission();
+                return;
+            }
+
+            if (CurrentState != MenuState.Hidden)
+            {
+                int direction = ReadMenuDirection(kb, gp);
+                bool changedDirection = direction != _lastNavDirection;
+                if (direction != 0 && (changedDirection || Time.unscaledTime >= _nextNavTime))
                 {
-                    RestartCurrentMission();
+                    MoveSelection(direction);
+                    _nextNavTime = Time.unscaledTime + (changedDirection ? 0.35f : 0.15f);
                 }
+                _lastNavDirection = direction;
+
+                bool submitHeld = kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame);
+                submitHeld |= gp != null && gp.buttonSouth.wasPressedThisFrame;
+                submitHeld |= _moza != null && _moza.IsPressed("BTN_South");
+                submitHeld |= _thrustmaster != null && _thrustmaster.Boost;
+                bool submitPressed = submitHeld && !_prevSubmit;
+                _prevSubmit = submitHeld;
+                if (submitPressed) SubmitSelection();
+            }
+            else
+            {
+                _lastNavDirection = 0;
+                _prevSubmit = false;
+            }
+        }
+
+        private int ReadMenuDirection(Keyboard kb, Gamepad gp)
+        {
+            bool previous = kb != null && (kb.upArrowKey.isPressed || kb.leftArrowKey.isPressed || kb.wKey.isPressed || kb.aKey.isPressed);
+            bool next = kb != null && (kb.downArrowKey.isPressed || kb.rightArrowKey.isPressed || kb.sKey.isPressed || kb.dKey.isPressed);
+            if (gp != null)
+            {
+                Vector2 move = gp.leftStick.ReadValue();
+                Vector2 dpad = gp.dpad.ReadValue();
+                previous |= move.y > 0.6f || move.x < -0.6f || dpad.y > 0.5f || dpad.x < -0.5f;
+                next |= move.y < -0.6f || move.x > 0.6f || dpad.y < -0.5f || dpad.x > 0.5f;
+            }
+            if (_moza != null)
+            {
+                previous |= _moza.IsPressed("HAT_Up") || _moza.IsPressed("HAT_Left");
+                next |= _moza.IsPressed("HAT_Down") || _moza.IsPressed("HAT_Right");
+            }
+            if (_thrustmaster != null)
+            {
+                Vector2 move = _thrustmaster.MenuAxes;
+                previous |= move.y > 0.6f || move.x < -0.6f;
+                next |= move.y < -0.6f || move.x > 0.6f;
+            }
+            return previous == next ? 0 : previous ? -1 : 1;
+        }
+
+        private void HandleCancel()
+        {
+            switch (CurrentState)
+            {
+                case MenuState.Hidden:
+                    OpenMainMenu();
+                    break;
+                case MenuState.Settings:
+                case MenuState.MissionDebriefing:
+                    OpenMainMenu();
+                    break;
+                case MenuState.MainMenu:
+                    ResumeOrRestart();
+                    break;
             }
         }
 
@@ -168,9 +246,8 @@ namespace SpaceVR
             Cursor.lockState = CursorLockMode.None;
 
             if (_reactorMission != null)
-            {
                 _reactorMission.SetCockpitVisible(true);
-            }
+            ConfigureNavigation(_mainPanelGo);
         }
 
         public void OpenSettings()
@@ -180,21 +257,23 @@ namespace SpaceVR
             _settingsPanelGo.SetActive(true);
             _debriefingPanelGo.SetActive(false);
             UpdateSettingsLabels();
+            ConfigureNavigation(_settingsPanelGo);
         }
 
-        public void ShowDebriefing(bool success, float elapsed, float stability, float hull, float maxSpeed)
+        public void ShowDebriefing(bool success, float elapsed, float stability, float hull, float maxSpeed, string failureReason = null)
         {
             if (_canvasGo == null) BuildMenuUI();
             PositionCanvasInFrontOfPilot();
 
             CurrentState = MenuState.MissionDebriefing;
+            Time.timeScale = 0f;
             SetCanvasActive(true);
             _mainPanelGo.SetActive(false);
             _settingsPanelGo.SetActive(false);
             _debriefingPanelGo.SetActive(true);
 
             _debriefTitle.text = success ? "<color=#32FF66>● МИССИЯ ВЫПОЛНЕНА ●</color>\n<size=22>РЕАКТОР УСПЕШНО ДОСТАВЛЕН В АНГАР</size>"
-                                         : "<color=#FF4444>▲ МИССИЯ ПРОВАЛЕНА ▲</color>\n<size=22>КРИТИЧЕСКИЙ СРЫВ РЕАКТОРА</size>";
+                                         : $"<color=#FF4444>▲ МИССИЯ ПРОВАЛЕНА ▲</color>\n<size=22>{failureReason ?? "КОРАБЛЬ ПОТЕРЯН"}</size>";
 
             string rank;
             Color rankCol;
@@ -216,13 +295,24 @@ namespace SpaceVR
 
             Cursor.visible = true;
             Cursor.lockState = CursorLockMode.None;
+            ConfigureNavigation(_debriefingPanelGo);
         }
 
         public void CloseAll()
         {
             CurrentState = MenuState.Hidden;
             SetCanvasActive(false);
+            if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
             Time.timeScale = 1f;
+        }
+
+        public void ResumeOrRestart()
+        {
+            bool completed = _reactorMission != null && _reactorMission.enabled &&
+                (_reactorMission.State == ReactorDeliveryMission.MissionState.Docked ||
+                 _reactorMission.State == ReactorDeliveryMission.MissionState.Failed);
+            if (completed) StartReactorMission();
+            else CloseAll();
         }
 
         public void StartReactorMission()
@@ -247,14 +337,16 @@ namespace SpaceVR
         {
             CloseAll();
             if (_reactorMission != null)
-            {
-                _reactorMission.SetCockpitVisible(true);
-                _reactorMission.enabled = false;
-            }
+                _reactorMission.StopMission();
+            if (_ringCourse != null) _ringCourse.enabled = false;
             if (ship != null)
             {
                 var dmg = ship.GetComponent<ShipDamage>();
-                if (dmg != null) dmg.Respawn();
+                if (dmg != null)
+                {
+                    dmg.autoRespawn = true;
+                    dmg.Respawn();
+                }
                 else ship.ResetToSpawn();
                 ship.enabled = true;
             }
@@ -546,9 +638,50 @@ namespace SpaceVR
         // СОЗДАНИЕ ГОЛОГРАФИЧЕСКОГО UI (VR WORLD SPACE CANVAS)
         // =========================================================================
 
+        private static void EnsureEventSystem()
+        {
+            if (EventSystem.current != null) return;
+            var go = new GameObject("SpaceVR_EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            var module = go.GetComponent<InputSystemUIInputModule>();
+            // Навигация обрабатывается ниже единообразно для клавиатуры, геймпада, MOZA и Thrustmaster.
+            // Модуль оставляет мышь и tracked-device pointer, но не дублирует move/submit/cancel.
+            module.move = null;
+            module.submit = null;
+            module.cancel = null;
+        }
+
+        private void ConfigureNavigation(GameObject panel)
+        {
+            _navButtons.Clear();
+            _navIndex = -1;
+            _lastNavDirection = 0;
+            _prevSubmit = true; // результат/меню не должно подтвердиться ещё удерживаемой кнопкой полёта
+            if (panel == null) return;
+
+            panel.GetComponentsInChildren(false, _navButtons);
+            _navButtons.RemoveAll(b => b == null || !b.gameObject.activeInHierarchy || !b.interactable);
+            if (_navButtons.Count == 0 || EventSystem.current == null) return;
+            _navIndex = 0;
+            EventSystem.current.SetSelectedGameObject(_navButtons[0].gameObject);
+        }
+
+        private void MoveSelection(int direction)
+        {
+            if (_navButtons.Count == 0 || EventSystem.current == null) return;
+            _navIndex = (_navIndex + direction + _navButtons.Count) % _navButtons.Count;
+            EventSystem.current.SetSelectedGameObject(_navButtons[_navIndex].gameObject);
+        }
+
+        private void SubmitSelection()
+        {
+            if (_navIndex >= 0 && _navIndex < _navButtons.Count)
+                _navButtons[_navIndex].onClick.Invoke();
+        }
+
         private void BuildMenuUI()
         {
             if (_canvasGo != null) Destroy(_canvasGo);
+            EnsureEventSystem();
 
             _canvasGo = new GameObject("SpaceVR_Menu_Canvas");
 
@@ -602,7 +735,7 @@ namespace SpaceVR
                 "<b>3. НАСТРОЙКИ УПРАВЛЕНИЯ & VR</b>", OpenSettings);
 
             CreateButton("Btn_Resume", pRt, new Vector2(0f, -130f), new Vector2(560f, 65f),
-                "<b>4. ПРОДОЛЖИТЬ ПОЛЕТ (ESC)</b>", CloseAll);
+                "<b>4. ПРОДОЛЖИТЬ / НОВЫЙ ПОЛЕТ (ESC)</b>", ResumeOrRestart);
 
             CreateButton("Btn_Quit", pRt, new Vector2(0f, -210f), new Vector2(560f, 55f),
                 "<color=#FF8888>5. ВЫХОД ИЗ ИГРЫ</color>", QuitGame);
@@ -690,7 +823,7 @@ namespace SpaceVR
                 "РАНГ:\n[ S ]", 26, TextAnchor.MiddleCenter, _colAccent);
 
             CreateButton("Btn_Retry", pRt, new Vector2(0f, -110f), new Vector2(560f, 65f),
-                "<b>ПОВТОРИТЬ ПОЛЕТ (SPACE / КУРОК)</b>", RestartCurrentMission);
+                "<b>ПОВТОРИТЬ (SPACE / R / A / КУРОК)</b>", RestartCurrentMission);
 
             CreateButton("Btn_ToMenu", pRt, new Vector2(0f, -190f), new Vector2(560f, 55f),
                 "<b>ГЛАВНОЕ МЕНЮ (ESC)</b>", OpenMainMenu);
