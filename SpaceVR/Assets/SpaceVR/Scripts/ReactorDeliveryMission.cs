@@ -416,12 +416,10 @@ namespace SpaceVR
 
         private void UpdateReactor()
         {
-            float mult = ship.Boost ? boostDecayMultiplier : 1f;
-            float speedFactor = Mathf.Clamp01(ship.Speed / Mathf.Max(1f, ship.maxSpeed));
-            float decay = baseDecayRate * mult * (0.8f + speedFactor * 0.6f);
+            float decay = baseDecayRate;
 
             ReactorStability = Mathf.Max(0f, ReactorStability - decay * Time.deltaTime);
-            CoreTemperature = Mathf.Lerp(CoreTemperature, 150f + (100f - ReactorStability) * 6.5f + (ship.Boost ? 180f : 0f), Time.deltaTime * 0.8f);
+            CoreTemperature = Mathf.Lerp(CoreTemperature, 150f + (100f - ReactorStability) * 6.5f, Time.deltaTime * 0.8f);
 
             if (CoreTemperature >= 700f && !_reactorOverheatNotified)
             {
@@ -433,9 +431,7 @@ namespace SpaceVR
                 _reactorOverheatNotified = false;
             }
 
-            // Взрыв реактора при 0%
-            if (ReactorStability <= 0f)
-                CompleteMission(false, "КРИТИЧЕСКИЙ СРЫВ РЕАКТОРА");
+            // Нулевая стабильность не отключает управление кораблём; миссия завершается только стыковкой/поломкой корпуса.
         }
 
         public void PurgeCoolant()
