@@ -25,7 +25,7 @@ namespace SpaceVR
 
         private void ApplyDesktopMode()
         {
-            if (XRSettings.isDeviceActive) return;
+            if (IsHeadsetTracking()) return;
             // A standalone build can contain an XR Origin even when no HMD is connected.
             // Its TrackedPoseDriver then leaves the camera at the rig origin instead of
             // at the cockpit eye point. Disable tracking and keep the camera at the rig.
@@ -41,7 +41,7 @@ namespace SpaceVR
 
         private void LateUpdate()
         {
-            if (XRSettings.isDeviceActive)
+            if (IsHeadsetTracking())
             {
                 if (_trackedPose != null) _trackedPose.enabled = true;
                 return;
@@ -56,6 +56,21 @@ namespace SpaceVR
             }
             transform.localRotation = Quaternion.Euler(_pitch, _yaw, 0f);
             transform.localPosition = Vector3.zero;   // без шлема голова — в точке глаз
+        }
+
+        private static bool IsHeadsetTracking()
+        {
+            if (!XRSettings.isDeviceActive) return false;
+
+            var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
+            if (!head.isValid) return false;
+
+            // XRSettings can report an active runtime while the headset itself is
+            // disconnected or not tracked. In that case use the desktop camera.
+            if (head.TryGetFeatureValue(UnityEngine.XR.CommonUsages.isTracked, out bool isTracked))
+                return isTracked;
+
+            return (head.characteristics & InputDeviceCharacteristics.HeadMounted) != 0;
         }
     }
 }
