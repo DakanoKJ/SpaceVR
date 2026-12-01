@@ -7,8 +7,9 @@
 *.meta text eol=lf
 *.fbx binary
 *.blend binary
-*.unitypackage binary
+*.unitypackage filter=lfs diff=lfs merge=lfs -text
 *.png binary
 *.jpg binary
 *.wav binary
 *.mp3 binary
+SpaceVR/Build/** filter=lfs diff=lfs merge=lfs -text

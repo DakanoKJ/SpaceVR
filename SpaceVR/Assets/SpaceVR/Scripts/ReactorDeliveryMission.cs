@@ -110,6 +110,7 @@ namespace SpaceVR
 
         private float _missionTimer;
         private float _lastFaultTime;
+        private bool _reactorOverheatNotified;
         private bool _dockingComplete;
         private bool _missionEnded;
         private float _dockProgress;
@@ -253,6 +254,7 @@ namespace SpaceVR
 
                 ReactorStability = 100f;
                 CoreTemperature = 150f;
+                _reactorOverheatNotified = false;
                 PurgeCooldownLeft = 0f;
                 State = MissionState.InFlight;
                 _missionTimer = 0f;
@@ -332,6 +334,7 @@ namespace SpaceVR
         private void OnShipCollided(float dv, Vector3 dir)
         {
             if (State == MissionState.Docked || State == MissionState.DockingSequence || State == MissionState.Failed) return;
+            HapticFeedbackManager.PlayCollision(dir);
             float penalty = collisionStabilityPenalty * Mathf.Clamp01(dv / 8f);
             ReactorStability = Mathf.Max(0f, ReactorStability - penalty);
             CoreTemperature += penalty * 25f;
@@ -429,6 +432,16 @@ namespace SpaceVR
             ReactorStability = Mathf.Max(0f, ReactorStability - decay * Time.deltaTime);
             CoreTemperature = Mathf.Lerp(CoreTemperature, 150f + (100f - ReactorStability) * 6.5f + (ship.Boost ? 180f : 0f), Time.deltaTime * 0.8f);
 
+            if (CoreTemperature >= 700f && !_reactorOverheatNotified)
+            {
+                _reactorOverheatNotified = true;
+                HapticFeedbackManager.PlayReactorOverheat();
+            }
+            else if (CoreTemperature < 650f)
+            {
+                _reactorOverheatNotified = false;
+            }
+
             // Интеграция поломок при критической нестабильности
             if (_malfunctions != null && Time.time - _lastFaultTime > 16f)
             {
@@ -461,6 +474,7 @@ namespace SpaceVR
             CoreTemperature = Mathf.Max(120f, CoreTemperature - 220f);
             if (EngineAudio.Instance != null) EngineAudio.Instance.PlayCoolantPurge();
             if (CockpitEffects.Instance != null) CockpitEffects.Instance.PlayCoolantMist();
+            HapticFeedbackManager.PlayCoolantPurge();
             if (_malfunctions != null && _malfunctions.Active != ShipMalfunctions.Fault.None)
             {
                 _malfunctions.StartReboot();
@@ -504,6 +518,7 @@ namespace SpaceVR
             _cockpitHidden = false;
             MissionStatusText = "АВТОЗАХВАТ: ВЫРАВНИВАНИЕ И ПОСАДКА";
             SetTractorBeamActive(true);
+            HapticFeedbackManager.PlayTractorBeamDocking();
             if (EngineAudio.Instance != null) EngineAudio.Instance.PlayTractorHum();
             if (PlatformMotionCue.Instance != null) PlatformMotionCue.Instance.AddImpulse(-2.5f, 0f);
             foreach (var c in _stationColliders) if (c != null) c.enabled = false;
