@@ -23,7 +23,6 @@ namespace SpaceVR
         private readonly List<Lamp> _lamps = new List<Lamp>();
         private Light _beacon;
         private Transform _beaconPivot;
-        private ShipMalfunctions _malf;
         private ShipDamage _dmg;
         private float _faultyUntil, _faultyNext, _beaconI, _boostBlend;
 
@@ -31,7 +30,6 @@ namespace SpaceVR
         {
             if (ship == null) ship = GetComponentInParent<ShipFlightController>();
             if (ship == null) { enabled = false; return; }
-            _malf = ship.GetComponent<ShipMalfunctions>();
             _dmg = ship.GetComponent<ShipDamage>();
             var eyeT = CockpitControlsAnimator.FindDeep(ship.transform, "PILOT_EyePoint");
             var E = eyeT != null ? eyeT.position : ship.transform.position + Vector3.up * 1.2f;
@@ -86,9 +84,9 @@ namespace SpaceVR
         private void Update()
         {
             float t = Time.time;
-            float power = _malf != null ? _malf.Power : 1f;
+            float power = 1f;
             bool dead = _dmg != null && _dmg.Destroyed;
-            bool fault = _malf != null && (_malf.Active != ShipMalfunctions.Fault.None || _malf.Rebooting);
+            bool fault = false;
             bool low = _dmg != null && _dmg.Hull01 < 0.3f;
 
             _boostBlend = Mathf.MoveTowards(_boostBlend, ship.Boost ? 1f : 0f, Time.deltaTime * 4f);

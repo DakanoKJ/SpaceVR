@@ -34,7 +34,6 @@ namespace SpaceVR
         private MozaShipInput _moza;
         private PlatformMotionCue _platform;
         private EngineAudio _audio;
-        private ShipMalfunctions _malfunctions;
         private CockpitLighting _lighting;
         private ReactorDeliveryMission _reactorMission;
         private RingCourse _ringCourse;
@@ -63,7 +62,6 @@ namespace SpaceVR
         private TextMeshProUGUI _txt4DofInvP;
         private TextMeshProUGUI _txt4DofInvR;
         private TextMeshProUGUI _txtAudioVol;
-        private TextMeshProUGUI _txtFaults;
         private TextMeshProUGUI _txtBrightness;
         private TextMeshProUGUI _txtLiveMonitor;
 
@@ -113,7 +111,6 @@ namespace SpaceVR
             _moza = FindAnyObjectByType<MozaShipInput>();
             _platform = FindAnyObjectByType<PlatformMotionCue>();
             _audio = FindAnyObjectByType<EngineAudio>();
-            _malfunctions = FindAnyObjectByType<ShipMalfunctions>();
             _lighting = FindAnyObjectByType<CockpitLighting>();
             _reactorMission = FindAnyObjectByType<ReactorDeliveryMission>();
             _ringCourse = FindAnyObjectByType<RingCourse>();
@@ -469,12 +466,6 @@ namespace SpaceVR
             SaveSettings(); UpdateSettingsLabels();
         }
 
-        public void ToggleFaults()
-        {
-            if (_malfunctions != null) _malfunctions.randomFaults = !_malfunctions.randomFaults;
-            SaveSettings(); UpdateSettingsLabels();
-        }
-
         public void CycleBrightness()
         {
             if (_lighting == null) return;
@@ -503,7 +494,6 @@ namespace SpaceVR
                 _platform.invertRoll = false;
             }
             if (_audio != null) _audio.masterVolume = 0.8f;
-            if (_malfunctions != null) _malfunctions.randomFaults = true;
             if (_lighting != null) _lighting.brightness = 1.0f;
             SaveSettings();
             UpdateSettingsLabels();
@@ -528,8 +518,6 @@ namespace SpaceVR
             }
             if (_audio != null)
                 _audio.masterVolume = PlayerPrefs.GetFloat("SV_MasterVol", _audio.masterVolume);
-            if (_malfunctions != null)
-                _malfunctions.randomFaults = PlayerPrefs.GetInt("SV_Faults", _malfunctions.randomFaults ? 1 : 0) == 1;
             if (_lighting != null)
                 _lighting.brightness = PlayerPrefs.GetFloat("SV_Brightness", _lighting.brightness);
         }
@@ -551,7 +539,6 @@ namespace SpaceVR
                 PlayerPrefs.SetInt("SV_4DofInvertRoll", _platform.invertRoll ? 1 : 0);
             }
             if (_audio != null) PlayerPrefs.SetFloat("SV_MasterVol", _audio.masterVolume);
-            if (_malfunctions != null) PlayerPrefs.SetInt("SV_Faults", _malfunctions.randomFaults ? 1 : 0);
             if (_lighting != null) PlayerPrefs.SetFloat("SV_Brightness", _lighting.brightness);
             PlayerPrefs.Save();
         }
@@ -602,8 +589,6 @@ namespace SpaceVR
                 _txt4DofInvR.text = $"4DOF ИНВ. КРЕН: {(_platform.invertRoll ? "<color=#FFCC00>ВКЛ</color>" : "ВЫКЛ")}";
             if (_txtAudioVol != null && _audio != null)
                 _txtAudioVol.text = $"ГРОМКОСТЬ ЗВУКА: {Mathf.RoundToInt(_audio.masterVolume * 100f)}%";
-            if (_txtFaults != null && _malfunctions != null)
-                _txtFaults.text = $"ПОЛОМКИ: {(_malfunctions.randomFaults ? "<color=#FF5555>ВКЛ</color>" : "ВЫКЛ")}";
             if (_txtBrightness != null && _lighting != null)
                 _txtBrightness.text = $"ЯРКОСТЬ КАБИНЫ: {_lighting.brightness:0.0}x";
         }
@@ -814,11 +799,7 @@ namespace SpaceVR
 
             _txtAudioVol = CreateButton("Btn_AudioVol", pRt, new Vector2(215f, -10f), new Vector2(390f, 46f),
                 "ГРОМКОСТЬ ЗВУКА: 80%", CycleAudioVolume, 18).GetComponentInChildren<TextMeshProUGUI>();
-
-            _txtFaults = CreateButton("Btn_Faults", pRt, new Vector2(215f, -65f), new Vector2(190f, 46f),
-                "ПОЛОМКИ: ВЫКЛ", ToggleFaults, 16).GetComponentInChildren<TextMeshProUGUI>();
             // Смещаем левее и ставим яркость рядом
-            _txtFaults.transform.parent.GetComponent<RectTransform>().anchoredPosition = new Vector2(117f, -65f);
 
             _txtBrightness = CreateButton("Btn_Bright", pRt, new Vector2(313f, -65f), new Vector2(190f, 46f),
                 "ЯРКОСТЬ: 1.0x", CycleBrightness, 16).GetComponentInChildren<TextMeshProUGUI>();

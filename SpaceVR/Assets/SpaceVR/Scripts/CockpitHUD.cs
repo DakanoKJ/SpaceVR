@@ -548,8 +548,7 @@ namespace SpaceVR
             _next = Time.unscaledTime + 1f / Mathf.Max(1f, rate);
 
             bool dead = _dmg != null && _dmg.Destroyed;
-            var m = ShipMalfunctions.Instance;
-            float power = m != null ? m.Power : 1f;
+            float power = 1f;
             if (_dmg != null && Time.time - _dmg.LastHitTime < 0.25f)
             {
                 power *= Random.Range(0.25f, 0.9f); // лёгкий глитч-скачок питания экранов при ударе
@@ -560,7 +559,7 @@ namespace SpaceVR
             ApplyPower(_cgRight, power);
             ApplyPower(_cgConsole, power);
 
-            UpdateMain(dead, m);
+            UpdateMain(dead);
             UpdateLeft();
             UpdateRight();
             UpdateConsole();
@@ -572,7 +571,7 @@ namespace SpaceVR
             cg.alpha = p > 0.35f ? Mathf.Clamp01(0.35f + p * 0.65f) : 0.08f;
         }
 
-        private void UpdateMain(bool dead, ShipMalfunctions m)
+        private void UpdateMain(bool dead)
         {
             if (_mainSpeedVal == null) return;
 
@@ -587,23 +586,6 @@ namespace SpaceVR
                 _mainStatusBadge.color = new Color(danger.r, danger.g, danger.b, 0.25f);
                 _mainFaultBanner.text = "КОРАБЛЬ РАЗРУШЕН — ВОССТАНОВЛЕНИЕ...";
             }
-            else if (m != null && m.Rebooting)
-            {
-                _mainHeaderStatus.text = "REBOOT";
-                _mainHeaderStatus.color = warn;
-                _mainStatusBadge.color = new Color(warn.r, warn.g, warn.b, 0.25f);
-                _mainFaultBanner.text = $"ПЕРЕЗАПУСК СИСТЕМ {Mathf.RoundToInt(m.RebootProgress * 100f)}%";
-                _mainFaultBanner.color = warn;
-            }
-            else if (m != null && m.Active != ShipMalfunctions.Fault.None)
-            {
-                bool blink = Mathf.Repeat(Time.unscaledTime, 0.7f) < 0.4f;
-                _mainHeaderStatus.text = "ALERT";
-                _mainHeaderStatus.color = danger;
-                _mainStatusBadge.color = new Color(danger.r, danger.g, danger.b, 0.25f);
-                _mainFaultBanner.text = blink ? $"▲ {ShipMalfunctions.Name(m.Active)} [R / ENTER]" : "";
-                _mainFaultBanner.color = danger;
-            }
             else if (ship.Boost)
             {
                 _mainHeaderStatus.text = "BOOST";
@@ -616,7 +598,7 @@ namespace SpaceVR
                 _mainHeaderStatus.text = "NOMINAL";
                 _mainHeaderStatus.color = GoodGreen;
                 _mainStatusBadge.color = new Color(GoodGreen.r, GoodGreen.g, GoodGreen.b, 0.18f);
-                _mainFaultBanner.text = (m != null && Time.time - m.MessageTime < 2.5f) ? m.Message : "";
+                _mainFaultBanner.text = "";
                 _mainFaultBanner.color = warn;
             }
 

@@ -42,7 +42,6 @@ namespace SpaceVR
             else if (t < 22f) WheelPhase(t);                              // руль MOZA (симуляция)
             else if (t < 75f) Autopilot(t);                               // пролёт трассы колец
             else if (t < 90f) Ram(t);                                      // таран астероида: урон, разрушение, возврат
-            else if (t < 122f) FaultPhase(t);                              // все поломки по очереди + перезапуск
             else if (_wheel != null) _wheel.simulate = false;
 
             var look = Camera.main != null ? Camera.main.GetComponent<DesktopFallbackLook>() : null;
@@ -70,24 +69,6 @@ namespace SpaceVR
             else { _wheel.simBrake = 0f; _wheel.simClutch = 0f; _wheel.simButtons.Add("BTN_Share"); }   // выровнять корабль
         }
 
-        private int _faultIdx = -1;
-        private void FaultPhase(float t)
-        {
-            var m = ShipMalfunctions.Instance;
-            if (m == null) return;
-            int idx = Mathf.FloorToInt((t - 90f) / 4f);   // 90..114: шесть поломок по 4 с
-            if (idx != _faultIdx)
-            {
-                _faultIdx = idx;
-                if (idx < 6) { m.Trigger((ShipMalfunctions.Fault)(idx + 1)); File.AppendAllText(_path, $"[{t:F1}] ПОЛОМКА {m.Active} сторона {m.Side} на {m.TimeLeft:F1} с\n"); }
-                else if (idx == 6) { m.Trigger(ShipMalfunctions.Fault.StuckThruster); m.StartReboot(); File.AppendAllText(_path, $"[{t:F1}] ПЕРЕЗАПУСК при {m.Active}\n"); }
-            }
-            _ctrl.SetExternalInput(0, 0, 0, 0.5f, 0);
-            if (Mathf.Repeat(t, 0.5f) < Time.deltaTime)
-                File.AppendAllText(_path, $"  [{t:F1}] fault {m.Active} left {m.TimeLeft:F1} power {m.Power:F2} engine {m.Engine:F2} shake {m.Shake:F2} reboot {m.Rebooting} msg '{m.Message}' thrMul {_ctrl.ThrustMultiplier:F2} extra {_ctrl.ExtraThrust:F1} dist {V(_ctrl.AngularDisturbance)} auth {V(_ctrl.AxisAuthority)} angv {V(_ctrl.LocalAngularVelocity)} spd {_ctrl.Speed:F1} plat {(PlatformMotionCue.Instance != null ? PlatformMotionCue.Instance.Pitch : 0):F1}/{(PlatformMotionCue.Instance != null ? PlatformMotionCue.Instance.Roll : 0):F1}\n");
-            if (!_shot4 && t > 102.5f) { _shot4 = true; ScreenCapture.CaptureScreenshot(Path.Combine(Application.dataPath, "..", "Logs", "spacevr_shot_fault.png")); }
-        }
-        private bool _shot4;
 
         private Transform _target;
         private void Ram(float t)
@@ -158,7 +139,6 @@ namespace SpaceVR
             var ctrl0 = FindAnyObjectByType<ShipFlightController>();
             _ctrl = ctrl0;
             _auto = File.Exists(Path.Combine(Application.dataPath, "..", "Logs", "spacevr_autotest"));
-            if (_auto && ctrl0 != null && ctrl0.GetComponent<ShipMalfunctions>() != null) ctrl0.GetComponent<ShipMalfunctions>().randomFaults = false;   // поломки проверяются отдельно
             File.AppendAllText(_path, "автотест: " + _auto + "\n");
             if (ctrl0 != null)
             {

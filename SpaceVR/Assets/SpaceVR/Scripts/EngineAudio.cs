@@ -31,7 +31,6 @@ namespace SpaceVR
 
         private ShipFlightController _ship;
         private ShipDamage _damage;
-        private ShipMalfunctions _malf;
         private AudioSource _synthSrc, _sfx, _engineSampleSrc, _boostSampleSrc, _tractorSrc;
         private AudioClip _hit, _heavyHit, _ring, _alarm, _beep, _purge, _tractor;
         private AudioClip _engineLoop, _boostLoop, _thruster, _dockLock, _success, _uiClick, _uiBack;
@@ -45,7 +44,6 @@ namespace SpaceVR
             Instance = this;
             _ship = GetComponent<ShipFlightController>();
             _damage = GetComponent<ShipDamage>();
-            _malf = GetComponent<ShipMalfunctions>();
 
             var go = new GameObject("Audio Engine Synth");
             go.transform.SetParent(transform, false);
@@ -110,13 +108,11 @@ namespace SpaceVR
         private void OnEnable()
         {
             _ship.Collided += OnHit;
-            if (_malf != null) { _malf.Backfire += OnBackfire; _malf.FaultStarted += OnFault; }
         }
 
         private void OnDisable()
         {
             _ship.Collided -= OnHit;
-            if (_malf != null) { _malf.Backfire -= OnBackfire; _malf.FaultStarted -= OnFault; }
             if (Instance == this) Instance = null;
         }
 
@@ -124,7 +120,7 @@ namespace SpaceVR
         {
             bool dead = _damage != null && _damage.Destroyed;
             float dmg = _damage != null ? 1f - _damage.Hull01 : 0f;
-            float engine = _malf != null ? _malf.Engine : 1f;
+            float engine = 1f;
             if (dead) engine = 0f;
             bool controllable = _ship != null && _ship.enabled && !dead;
             float throttle = controllable ? _ship.Throttle : 0f;
@@ -141,8 +137,8 @@ namespace SpaceVR
             s.boost = boost ? 1f : 0f;
             s.engineOn = engine;
             s.damage = dmg;
-            s.shake = _malf != null ? _malf.Shake : 0.2f;
-            s.buzz = _malf != null ? 1f - _malf.Power : 0f;
+            s.shake = 0.15f + 0.35f * throttle + 0.4f * dmg;
+            s.buzz = 0f;
 
             // CC0-сэмплы дополняют синтезированный звук и не заменяют старые системные эффекты.
             if (_engineSampleSrc != null)
@@ -167,12 +163,11 @@ namespace SpaceVR
             _prevInput = input;
 
             // тревога: поломка или низкая прочность
-            bool fault = _malf != null && _malf.Active != ShipMalfunctions.Fault.None;
             bool low = _damage != null && !dead && _damage.Hull01 < 0.3f;
-            if ((fault || low) && Time.time >= _alarmNext)
+            if (low && Time.time >= _alarmNext)
             {
-                _alarmNext = Time.time + (fault ? 1.6f : 2.4f);
-                PlaySound(fault ? _alarm : _beep, masterVolume * sfxVolume * 0.3f);
+                _alarmNext = Time.time + 2.4f;
+                PlaySound(_beep, masterVolume * sfxVolume * 0.3f);
             }
         }
 
@@ -185,7 +180,6 @@ namespace SpaceVR
         }
 
         private void OnBackfire() => _synth.Bang(0.8f);
-        private void OnFault(ShipMalfunctions.Fault f) { _synth.Creak(0.7f); _alarmNext = 0f; }
 
         private void PlaySound(AudioClip clip, float volume, float pitch = 1f)
         {
