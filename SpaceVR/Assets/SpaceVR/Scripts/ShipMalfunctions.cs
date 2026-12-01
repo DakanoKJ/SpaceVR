@@ -125,7 +125,10 @@ namespace SpaceVR
                 case Fault.StuckThruster: TimeLeft = Random.Range(4f, 7f); break;
                 case Fault.PowerFlicker: TimeLeft = Random.Range(3f, 6f); break;
                 case Fault.ControlJam: TimeLeft = Random.Range(4f, 6f); break;
-                case Fault.Surge: TimeLeft = Random.Range(1.5f, 2.5f); break;
+                case Fault.Surge:
+                    TimeLeft = Random.Range(1.5f, 2.5f);
+                    HapticFeedbackManager.PlayEngineSurge();
+                    break;
                 case Fault.YawPull: TimeLeft = Random.Range(6f, 10f); break;
             }
             Say(Name(f));
