@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.XR;
 using UnityEngine.XR;
 
 namespace SpaceVR
@@ -14,9 +15,38 @@ namespace SpaceVR
         /// <summary>Наклон взгляда вниз, град (для автотеста и скриншотов).</summary>
         public float LookPitch { get => _pitch; set => _pitch = value; }
 
-        private void LateUpdate()
+        private TrackedPoseDriver _trackedPose;
+
+        private void Awake()
+        {
+            _trackedPose = GetComponent<TrackedPoseDriver>();
+            ApplyDesktopMode();
+        }
+
+        private void ApplyDesktopMode()
         {
             if (XRSettings.isDeviceActive) return;
+            // A standalone build can contain an XR Origin even when no HMD is connected.
+            // Its TrackedPoseDriver then leaves the camera at the rig origin instead of
+            // at the cockpit eye point. Disable tracking and keep the camera at the rig.
+            if (_trackedPose != null) _trackedPose.enabled = false;
+            transform.localPosition = Vector3.zero;
+            transform.localRotation = Quaternion.identity;
+            if (transform.parent != null)
+            {
+                transform.parent.localPosition = Vector3.zero;
+                transform.parent.localRotation = Quaternion.identity;
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (XRSettings.isDeviceActive)
+            {
+                if (_trackedPose != null) _trackedPose.enabled = true;
+                return;
+            }
+            ApplyDesktopMode();
             var m = Mouse.current;
             if (m != null && m.rightButton.isPressed)
             {
