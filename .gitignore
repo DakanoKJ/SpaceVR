@@ -15,6 +15,8 @@ crashlytics-build.properties
 *.apk
 *.aab
 *.unitypackage.meta
+# bHaptics Developer Window writes per-user credentials/deployment data here.
+SpaceVR/Assets/Bhaptics/SDK2/Resources/BhapticsSettings.asset*
 
 # --- IDE ---
 .vs/
