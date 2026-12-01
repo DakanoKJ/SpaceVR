@@ -9,6 +9,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
 
 namespace SpaceVR.EditorTools
 {
@@ -20,6 +21,7 @@ namespace SpaceVR.EditorTools
         const string SkyMatPath = Root + "/Materials/SKY_Starfield.mat";
         const string DustMatPath = Root + "/Materials/FX_Dust.mat";
         const string VolumePath = Root + "/Settings/SpaceVolume.asset";
+        const string BhapticsPrefabPath = "Assets/Bhaptics/SDK2/Prefabs/[bhaptics].prefab";
 
         [MenuItem("SpaceVR/Создать сцену полёта")]
         public static void Build()
@@ -84,9 +86,17 @@ namespace SpaceVR.EditorTools
 
             // --- Пилот: XR Origin в кабине ---
             var rig = CreateRig(out var cam);
-            rig.transform.SetParent(shipRoot, false);
+            // Не делаем XR Origin дочерним объектом корабля: корень модели имеет
+            // масштаб 100 для компенсации масштаба FBX, и этот масштаб иначе
+            // умножает реальные перемещения головы из шлема.
+            rig.transform.SetParent(null, true);
             rig.transform.position = eye != null ? eye.position : shipRoot.position + Vector3.up * 1.2f;
             rig.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
+            rig.transform.localScale = Vector3.one;
+            var rigFollower = rig.GetComponent<SpaceVR.CockpitXROriginFollower>();
+            if (rigFollower == null) rigFollower = rig.AddComponent<SpaceVR.CockpitXROriginFollower>();
+            rigFollower.ship = ctrl;
+            rigFollower.eyePoint = eye;
             // В префабе Starter Assets камера поднята на рост стоящего человека (1.36 м).
             // Пилот сидит: голова — ровно в точке глаз, смещений нет.
             cam.transform.localPosition = Vector3.zero;
@@ -149,6 +159,7 @@ namespace SpaceVR.EditorTools
             var course = sys.AddComponent<SpaceVR.RingCourse>();
             course.ship = ctrl;
             course.enabled = false; // По умолчанию активна новая миссия доставки реактора
+            EnsureBhapticsInitializer(scene);
 
             // --- Сохранение ---
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -159,6 +170,83 @@ namespace SpaceVR.EditorTools
             Debug.Log("[SpaceVR] Сцена полёта собрана: " + ScenePath +
                       "\nУправление без руля: W/S — газ/тормоз, A/D — крен, ↑/↓ — тангаж, Q/E или ←/→ — рыскание, Z/X — смещение. " +
                       "Без шлема: обзор с зажатой правой кнопкой мыши.");
+        }
+
+        /// <summary>
+        /// Добавляет SDK initializer в текущую Flight-сцену. Объект должен оставаться
+        /// корневым: bHaptics SDK вызывает DontDestroyOnLoad при инициализации.
+        /// </summary>
+        [MenuItem("SpaceVR/Добавить bHaptics initializer в Flight")]
+        public static void AddBhapticsInitializerToFlightScene()
+        {
+            var scene = EditorSceneManager.GetActiveScene();
+            if (scene.path != ScenePath)
+            {
+                if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+                scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            }
+
+            if (EnsureBhapticsInitializer(scene))
+                EditorSceneManager.SaveScene(scene, ScenePath);
+        }
+
+        [MenuItem("SpaceVR/Исправить масштаб VR-кабины")]
+        public static void FixCockpitXROriginScale()
+        {
+            var scene = EditorSceneManager.GetActiveScene();
+            if (scene.path != ScenePath)
+            {
+                if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+                scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            }
+
+            var ship = Object.FindAnyObjectByType<SpaceVR.ShipFlightController>();
+            if (ship == null)
+            {
+                Debug.LogError("[SpaceVR] Не найден ShipFlightController для XR Origin.");
+                return;
+            }
+
+            var rig = FindDeep(ship.transform, "XR Origin (Pilot)");
+            if (rig == null) rig = GameObject.Find("XR Origin (Pilot)")?.transform;
+            if (rig == null)
+            {
+                Debug.LogError("[SpaceVR] Не найден XR Origin (Pilot) в Flight-сцене.");
+                return;
+            }
+
+            Undo.RecordObject(rig, "Fix cockpit XR origin scale");
+            rig.SetParent(null, true);
+            rig.localScale = Vector3.one;
+
+            var follower = rig.GetComponent<SpaceVR.CockpitXROriginFollower>();
+            if (follower == null) follower = Undo.AddComponent<SpaceVR.CockpitXROriginFollower>(rig.gameObject);
+            follower.ship = ship;
+            follower.eyePoint = ship.eyePoint ?? FindDeep(ship.transform, "PILOT_EyePoint");
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            Debug.Log("[SpaceVR] XR Origin вынесен из масштабируемого корня корабля и привязан к точке глаз.");
+        }
+
+        private static bool EnsureBhapticsInitializer(Scene scene)
+        {
+            if (scene.GetRootGameObjects().Any(go => go.name == "[bhaptics]"))
+                return false;
+
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(BhapticsPrefabPath);
+            if (prefab == null)
+            {
+                Debug.LogWarning("[SpaceVR] bHaptics SDK не установлен; пропускаю prefab [bhaptics].");
+                return false;
+            }
+
+            var instance = PrefabUtility.InstantiatePrefab(prefab, scene) as GameObject;
+            if (instance == null) return false;
+
+            instance.name = "[bhaptics]";
+            Debug.Log("[SpaceVR] Добавлен корневой bHaptics initializer в Flight-сцену.");
+            return true;
         }
 
         // ---------- Пилот ----------
