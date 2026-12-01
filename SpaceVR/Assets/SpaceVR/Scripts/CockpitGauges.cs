@@ -18,7 +18,6 @@ namespace SpaceVR
         private class Gauge { public Transform needle; public Quaternion rest; public Vector3 axisLocal; public float value, shown; }
         private readonly Dictionary<int, Gauge> _g = new Dictionary<int, Gauge>();
         private ShipDamage _dmg;
-        private ShipMalfunctions _malf;
         private float _temp, _fuel = 0.85f, _stuckUntil;
         private int _stuck = -1;
 
@@ -27,7 +26,6 @@ namespace SpaceVR
             if (ship == null) ship = GetComponentInParent<ShipFlightController>();
             if (ship == null) { enabled = false; return; }
             _dmg = ship.GetComponent<ShipDamage>();
-            _malf = ship.GetComponent<ShipMalfunctions>();
             for (int i = 1; i <= 12; i++)
             {
                 var tag = i.ToString("00");
@@ -58,11 +56,11 @@ namespace SpaceVR
         private void Update()
         {
             float t = Time.time, dt = Time.deltaTime;
-            float power = _malf != null ? _malf.Power : 1f;
-            float shake = _malf != null ? _malf.Shake : 0.2f;
-            float engine = _malf != null ? _malf.Engine : 1f;
+            float power = 1f;
+            float shake = 0.15f + 0.35f * ship.Throttle;
+            float engine = 1f;
             float hull = _dmg != null ? _dmg.Hull01 : 1f;
-            bool fault = _malf != null && _malf.Active != ShipMalfunctions.Fault.None;
+            bool fault = false;
 
             float rpm = (0.15f + 0.75f * ship.Throttle + (ship.Boost ? 0.15f : 0f)) * engine;
             _temp = Mathf.MoveTowards(_temp, 0.3f + 0.45f * ship.Throttle + (ship.Boost ? 0.25f : 0f) + (fault ? 0.15f : 0f), dt * 0.05f);

@@ -7,9 +7,10 @@ namespace SpaceVR
 {
     /// <summary>
     /// Руль MOZA → корабль.
-    /// Руль — крен (и немного рыскания), газ/тормоз — педали, тангаж — подрулевые лепестки и левая крестовина.
+    /// Руль — поворот корабля вправо/влево (рыскание), крен рулём не управляется.
+    /// Газ/тормоз — педали, тангаж — подрулевые лепестки и левая крестовина.
     /// Кнопки обода ES: A — форсаж, Start — выровнять корабль, Menu — сбросить вид шлема,
-    /// Home — аварийная остановка платформы, N — перезагрузка систем, P — продувка, R — рестарт с экрана результатов.
+    /// Home — аварийная остановка платформы, P — продувка, R — рестарт с экрана результатов.
     /// В меню: крестовина — навигация, A — подтвердить, B — назад.
     /// Правый энкодер (47–48) — крутилка кабины, левый энкодер (45–46) — помощь в полёте.
     /// Без руля ничего не делает — работает клавиатура. Поле simulate — проверка без руля.
@@ -21,9 +22,8 @@ namespace SpaceVR
         public ShipFlightController ship;
 
         [Header("Руль")]
-        [Tooltip("Поворот руля (в градусах), дающий полный крен. Для симуляции и HUD; у руля берётся ход из Pit House")]
+        [Tooltip("Поворот руля (в градусах), дающий полный ход по рысканию. Для симуляции и HUD; у руля берётся ход из Pit House")]
         public float wheelDegreesForFull = 180f;
-        [Range(0f, 1f)] public float yawFromWheel = 0.35f;
         [Range(0f, 0.2f)] public float deadzone = 0.02f;
         [Range(1f, 3f)] public float expo = 1.5f;
         [Tooltip("Полный ход симулируемого руля, град (у руля — из Pit House)")]
@@ -120,7 +120,7 @@ namespace SpaceVR
             if (_pressed.Contains("HAT_Up") || _pressed.Contains("HAT_Down") || _pressed.Contains("HAT_Left") || _pressed.Contains("HAT_Right"))
                 _pressed.Add("HAT_DPad");
 
-            // Руль → крен и немного рыскания
+            // Руль → рыскание (поворот корабля вправо/влево), крен не используется
             float deg = device && !simulate ? MozaWheelInput.SteeringAngleDegrees : Steering * WheelLock;
             float s = Mathf.Clamp(deg / Mathf.Max(1f, wheelDegreesForFull), -1f, 1f);
             s = Mathf.Abs(s) < deadzone ? 0f : Mathf.Sign(s) * Mathf.Pow((Mathf.Abs(s) - deadzone) / (1f - deadzone), expo);
@@ -133,8 +133,8 @@ namespace SpaceVR
             float p = Mathf.Clamp(_pitch - (clutchPitchesUp ? ClutchPedal : 0f), -1f, 1f);
 
             pitch = p;
-            yaw = s * yawFromWheel;
-            roll = s;
+            yaw = s;
+            roll = 0f;
             Boost = IsPressed("BTN_South");
             HasInput = Mathf.Abs(s) > 0.02f || Mathf.Abs(p) > 0.02f || ThrottlePedal > 0.02f || BrakePedal > 0.02f || ClutchPedal > 0.02f || Boost;
 
@@ -149,8 +149,7 @@ namespace SpaceVR
             if (Down("BTN_Home") && PlatformMotionCue.Instance != null) PlatformMotionCue.Instance.ToggleEmergencyStop();
             if (Down("BTN_Plus")) ship.flightAssist = Mathf.Min(3f, ship.flightAssist + 0.2f);
             if (Down("BTN_Minus")) ship.flightAssist = Mathf.Max(0f, ship.flightAssist - 0.2f);
-            bool menuOpen = GameMenuManager.Instance != null && GameMenuManager.Instance.CurrentState != GameMenuManager.MenuState.Hidden;
-            if (!menuOpen && Down("BTN_Return") && ShipMalfunctions.Instance != null) ShipMalfunctions.Instance.StartReboot();
+
         }
 
         private void Add(string name, bool on) { if (on) _pressed.Add(name); }

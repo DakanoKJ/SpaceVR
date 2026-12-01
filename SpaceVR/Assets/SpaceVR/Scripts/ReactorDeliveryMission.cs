@@ -10,7 +10,6 @@ namespace SpaceVR
     /// Миссия: Доставка нестабильного реактора на космическую станцию (в стиле No Man's Sky).
     /// • На борту корабля — нестабильный термоядерный реактор (шкала стабильности и температуры).
     /// • Форсаж и столкновения ускоряют дестабилизацию.
-    /// • По мере падения стабильности активируются поломки корабля (ShipMalfunctions).
     /// • Доступна аварийная продувка хладагента (C, P на MOZA или кнопка 2 на Thrustmaster).
     /// • Станция величественно возвышается в космосе с мощным световым маяком, солнечными крыльями и 3D-маркером.
     /// • При подлете срабатывает захватный луч станции, бережно сажает корабль в ангаре и открывает экран debriefing.
@@ -103,13 +102,11 @@ namespace SpaceVR
 
         // Ссылки на системы корабля
         private ShipDamage _damage;
-        private ShipMalfunctions _malfunctions;
         private ThrustMasterInput _thrustmaster;
         private MozaShipInput _moza;
         private Rigidbody _shipRb;
 
         private float _missionTimer;
-        private float _lastFaultTime;
         private bool _reactorOverheatNotified;
         private bool _dockingComplete;
         private bool _missionEnded;
@@ -164,7 +161,6 @@ namespace SpaceVR
                 _shipRbInterpolation = _shipRb.interpolation;
             }
             _damage = ship.GetComponent<ShipDamage>();
-            _malfunctions = ship.GetComponent<ShipMalfunctions>();
             _thrustmaster = FindAnyObjectByType<ThrustMasterInput>();
             _moza = FindAnyObjectByType<MozaShipInput>();
 
@@ -338,11 +334,6 @@ namespace SpaceVR
             float penalty = collisionStabilityPenalty * Mathf.Clamp01(dv / 8f);
             ReactorStability = Mathf.Max(0f, ReactorStability - penalty);
             CoreTemperature += penalty * 25f;
-
-            if (_malfunctions != null && Random.value < 0.6f)
-            {
-                _malfunctions.Trigger((ShipMalfunctions.Fault)Random.Range(1, 7));
-            }
         }
 
         private void Update()
@@ -442,26 +433,6 @@ namespace SpaceVR
                 _reactorOverheatNotified = false;
             }
 
-            // Интеграция поломок при критической нестабильности
-            if (_malfunctions != null && Time.time - _lastFaultTime > 16f)
-            {
-                if (ReactorStability < 25f)
-                {
-                    _malfunctions.Trigger(Random.value < 0.5f ? ShipMalfunctions.Fault.Surge : ShipMalfunctions.Fault.EngineSputter);
-                    _lastFaultTime = Time.time;
-                }
-                else if (ReactorStability < 50f)
-                {
-                    _malfunctions.Trigger(Random.value < 0.5f ? ShipMalfunctions.Fault.StuckThruster : ShipMalfunctions.Fault.YawPull);
-                    _lastFaultTime = Time.time;
-                }
-                else if (ReactorStability < 75f && Random.value < 0.4f)
-                {
-                    _malfunctions.Trigger(ShipMalfunctions.Fault.PowerFlicker);
-                    _lastFaultTime = Time.time;
-                }
-            }
-
             // Взрыв реактора при 0%
             if (ReactorStability <= 0f)
                 CompleteMission(false, "КРИТИЧЕСКИЙ СРЫВ РЕАКТОРА");
@@ -475,10 +446,6 @@ namespace SpaceVR
             if (EngineAudio.Instance != null) EngineAudio.Instance.PlayCoolantPurge();
             if (CockpitEffects.Instance != null) CockpitEffects.Instance.PlayCoolantMist();
             HapticFeedbackManager.PlayCoolantPurge();
-            if (_malfunctions != null && _malfunctions.Active != ShipMalfunctions.Fault.None)
-            {
-                _malfunctions.StartReboot();
-            }
         }
 
         private void UpdateDockingGuidance()

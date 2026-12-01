@@ -138,6 +138,9 @@ namespace SpaceVR
                 foreach (var dev in InputSystem.devices)
                 {
                     string dname = dev.name;
+                    // Руль MOZA обслуживает MozaShipInput: не перехватывать его здесь,
+                    // иначе InputManager переключается на "THRUSTMASTER" и форсаж/педали MOZA перестают работать.
+                    if (dname.IndexOf("MOZA", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
                     if (dev is Joystick && !(dname.Contains("XR") || dname.Contains("Oculus") || dname.Contains("OpenXR") || dname.Contains("Hand") || dname.Contains("Touch") || dname.Contains("Controller")))
                     {
                         _targetDevice = dev;

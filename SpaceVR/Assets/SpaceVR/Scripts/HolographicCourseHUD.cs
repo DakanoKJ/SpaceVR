@@ -148,9 +148,7 @@ namespace SpaceVR
         private void LateUpdate()
         {
             if (ship == null || _root == null) return;
-
-            var m = ShipMalfunctions.Instance;
-            float power = m != null ? m.Power : 1f;
+            float power = 1f;
             var rdm = ReactorDeliveryMission.Instance;
             if (rdm != null && !rdm.isActiveAndEnabled) rdm = null;
             bool docked = rdm != null && rdm.State == ReactorDeliveryMission.MissionState.Docked;

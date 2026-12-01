@@ -125,14 +125,6 @@ namespace SpaceVR
                         + rollRateGain * rateHp.z       // начал крениться вправо — толчок вправо
                         + _kickRoll;
             // вибрация битого корпуса и рывки при поломках
-            var m = ShipMalfunctions.Instance;
-            if (m != null)
-            {
-                float vib = vibration * m.Shake;
-                float tt = Time.time;
-                pitch += vib * (Mathf.Sin(tt * 2f * Mathf.PI * 6.3f) * 0.6f + (Mathf.PerlinNoise(tt * 9f, 1.3f) - 0.5f));
-                roll += vib * (Mathf.Sin(tt * 2f * Mathf.PI * 7.1f + 1f) * 0.6f + (Mathf.PerlinNoise(tt * 8f, 7.7f) - 0.5f));
-            }
             _kickPitch = Mathf.MoveTowards(_kickPitch, 0f, 30f * dt);
             _kickRoll = Mathf.MoveTowards(_kickRoll, 0f, 30f * dt);
 

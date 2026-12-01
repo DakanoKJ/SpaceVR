@@ -5149,9 +5149,6 @@ PrefabInstance:
       addedObject: {fileID: 357689297}
     - targetCorrespondingSourceObject: {fileID: 8327946294775109668, guid: e81e8c06f4a1f8f43933c635c266a675, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 357689296}
-    - targetCorrespondingSourceObject: {fileID: 8327946294775109668, guid: e81e8c06f4a1f8f43933c635c266a675, type: 3}
-      insertIndex: -1
       addedObject: {fileID: 357689295}
     - targetCorrespondingSourceObject: {fileID: 8327946294775109668, guid: e81e8c06f4a1f8f43933c635c266a675, type: 3}
       insertIndex: -1
@@ -5277,28 +5274,6 @@ MonoBehaviour:
   boostGlow: {r: 1, g: 0.62, b: 0.18, a: 1}
   alarm: {r: 1, g: 0.08, b: 0.04, a: 1}
   overheadShadows: 1
---- !u!114 &357689296
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 357689290}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 787152d7f7e31614ab8e9a1b8859811d, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::SpaceVR.ShipMalfunctions
-  drift: 1.2
-  rattle: 1.5
-  randomFaults: 0
-  firstFaultDelay: 25
-  interval: {x: 25, y: 45}
-  damageFrequency: 2.5
-  hitFaultChance: 0.35
-  rebootKey: 32
-  rebootTime: 2.5
-  rebootSuccess: 0.7
 --- !u!114 &357689297
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5406,7 +5381,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SpaceVR.MozaShipInput
   ship: {fileID: 357689303}
   wheelDegreesForFull: 180
-  yawFromWheel: 0.35
   deadzone: 0.02
   expo: 1.5
   pitchRamp: 3
