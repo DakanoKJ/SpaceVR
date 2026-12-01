@@ -27,19 +27,22 @@ namespace _4DOF
         public MotionTelemetryData Data { get; } = new MotionTelemetryData();
 
         /// <summary>Идёт ли отправка.</summary>
-        public bool IsSending => _thread != null;
+        public bool IsSending => _running && _thread != null && _thread.IsAlive;
+        public string LastError => _lastError;
 
         private Thread _thread;
         private volatile bool _running;
+        private volatile string _lastError;
 
         /// <summary>Запускает фоновую отправку. Повторный вызов ничего не делает.</summary>
         public void Start()
         {
-            if (_thread != null)
+            if (_thread != null && _thread.IsAlive)
             {
                 return;
             }
 
+            _lastError = null;
             _running = true;
             _thread = new Thread(Loop) { IsBackground = true, Name = "4DOF telemetry sender" };
             _thread.Start();
@@ -65,22 +68,35 @@ namespace _4DOF
 
         private void Loop()
         {
-            var buffer = new double[MotionTelemetryData.ChannelCount];
-            var size = sizeof(double) * MotionTelemetryData.ChannelCount;
-
-            using var file = MemoryMappedFile.CreateOrOpen(MapName, size);
-            using var accessor = file.CreateViewAccessor(0, size);
-
-            while (_running)
+            try
             {
-                Data.CopyTo(buffer);
-                accessor.WriteArray(0, buffer, 0, buffer.Length);
-                Thread.Sleep(SendIntervalMs);
-            }
+                var buffer = new double[MotionTelemetryData.ChannelCount];
+                var size = sizeof(double) * MotionTelemetryData.ChannelCount;
 
-            Array.Clear(buffer, 0, buffer.Length);
-            accessor.WriteArray(0, buffer, 0, buffer.Length);
-            accessor.Flush();
+                using var file = MemoryMappedFile.CreateOrOpen(MapName, size);
+                using var accessor = file.CreateViewAccessor(0, size);
+
+                while (_running)
+                {
+                    Data.CopyTo(buffer);
+                    accessor.WriteArray(0, buffer, 0, buffer.Length);
+                    Thread.Sleep(SendIntervalMs);
+                }
+
+                Array.Clear(buffer, 0, buffer.Length);
+                accessor.WriteArray(0, buffer, 0, buffer.Length);
+                accessor.Flush();
+            }
+            catch (Exception e)
+            {
+                // Не допускаем падения Player из-за ошибки доступа к общей памяти;
+                // PlatformMotionCue покажет ошибку в статусе кабины.
+                _lastError = e.GetType().Name + ": " + e.Message;
+            }
+            finally
+            {
+                _running = false;
+            }
         }
     }
 }

@@ -113,7 +113,15 @@ namespace SpaceVR
             _prevBoost = ship.Boost;
 
             // Сглаженные ускорения (x — вправо, z — вперёд) и угловые скорости (x — тангаж, z — крен)
-            _accLp = Vector3.Lerp(_accLp, ship.LocalAcceleration, 1f - Mathf.Exp(-dt / Mathf.Max(0.01f, accelSmoothing)));
+            // Корабль может поворачивать носом без мгновенного изменения world velocity.
+            // Для платформы это всё равно ощущается как боковое ускорение в вираже:
+            // a = v * yawRate. Без этой составляющей новый ввод руля по рысканию
+            // практически не давал крена кресла.
+            var cueAcceleration = ship.LocalAcceleration;
+            cueAcceleration.x += Mathf.Clamp(
+                ship.Speed * ship.LocalAngularVelocity.y * Mathf.Deg2Rad,
+                -20f, 20f);
+            _accLp = Vector3.Lerp(_accLp, cueAcceleration, 1f - Mathf.Exp(-dt / Mathf.Max(0.01f, accelSmoothing)));
             var rate = ship.LocalAngularVelocity;
             _rateLp = Vector3.Lerp(_rateLp, rate, 1f - Mathf.Exp(-dt / Mathf.Max(0.05f, washout)));
             var rateHp = rate - _rateLp;   // только начало вращения, затем уходит в ноль
@@ -138,8 +146,12 @@ namespace SpaceVR
             Roll = Mathf.MoveTowards(Roll, roll, step);
 
             Send(Pitch, Roll);
-            Status = (emergencyStop ? "СТОП  " : "") + (_sender != null && _sender.IsSending ? "4DOF " : "") +
-                     (_sender == null ? "индикатор" : "");
+            Status = (emergencyStop ? "СТОП  " : "") +
+                     (_sender == null ? "4DOF ВЫКЛ" :
+                      _sender.IsSending ? "4DOF OK" :
+                      "4DOF НЕТ ОТПРАВКИ");
+            if (_sender != null && !string.IsNullOrEmpty(_sender.LastError))
+                Status += ": " + _sender.LastError;
         }
 
         private void Send(float pitchCue, float rollCue)
