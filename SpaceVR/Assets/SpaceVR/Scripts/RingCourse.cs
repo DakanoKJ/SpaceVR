@@ -151,6 +151,7 @@ namespace SpaceVR
             if (Passed == 0) { Running = true; _startTime = Time.time; }
             Passed++;
             if (EngineAudio.Instance != null) EngineAudio.Instance.PlayRing();
+            HapticFeedbackManager.PlayDockingTouchdown(0.65f);
             var dmg = ship.GetComponent<ShipDamage>();
             if (dmg != null) dmg.Repair(repairPerRing);
             if (Passed >= _rings.Count)

@@ -108,6 +108,7 @@ namespace SpaceVR
 
         private float _missionTimer;
         private bool _reactorOverheatNotified;
+        private float _nextOverheatHaptic;
         private bool _dockingComplete;
         private bool _missionEnded;
         private float _dockProgress;
@@ -251,6 +252,7 @@ namespace SpaceVR
                 ReactorStability = 100f;
                 CoreTemperature = 150f;
                 _reactorOverheatNotified = false;
+                _nextOverheatHaptic = 0f;
                 PurgeCooldownLeft = 0f;
                 State = MissionState.InFlight;
                 _missionTimer = 0f;
@@ -330,7 +332,7 @@ namespace SpaceVR
         private void OnShipCollided(float dv, Vector3 dir)
         {
             if (State == MissionState.Docked || State == MissionState.DockingSequence || State == MissionState.Failed) return;
-            HapticFeedbackManager.PlayCollision(dir);
+            HapticFeedbackManager.PlayCollision(dir, dv);
             float penalty = collisionStabilityPenalty * Mathf.Clamp01(dv / 8f);
             ReactorStability = Mathf.Max(0f, ReactorStability - penalty);
             CoreTemperature += penalty * 25f;
@@ -421,14 +423,19 @@ namespace SpaceVR
             ReactorStability = Mathf.Max(0f, ReactorStability - decay * Time.deltaTime);
             CoreTemperature = Mathf.Lerp(CoreTemperature, 150f + (100f - ReactorStability) * 6.5f, Time.deltaTime * 0.8f);
 
-            if (CoreTemperature >= 700f && !_reactorOverheatNotified)
+            if (CoreTemperature >= 700f)
             {
-                _reactorOverheatNotified = true;
-                HapticFeedbackManager.PlayReactorOverheat();
+                if (!_reactorOverheatNotified || Time.unscaledTime >= _nextOverheatHaptic)
+                {
+                    _reactorOverheatNotified = true;
+                    _nextOverheatHaptic = Time.unscaledTime + 2.5f;
+                    HapticFeedbackManager.PlayReactorOverheat(Mathf.Clamp01((CoreTemperature - 650f) / 250f + 0.5f));
+                }
             }
             else if (CoreTemperature < 650f)
             {
                 _reactorOverheatNotified = false;
+                _nextOverheatHaptic = 0f;
             }
 
             // Нулевая стабильность не отключает управление кораблём; миссия завершается только стыковкой/поломкой корпуса.
@@ -556,6 +563,7 @@ namespace SpaceVR
                     currentRot = _dockTargetRot;
                     MissionStatusText = "КАСАНИЕ ПОДТВЕРЖДЕНО: РАЗВОРОТ К ВЫХОДУ";
                     SetTractorBeamActive(false);
+                    HapticFeedbackManager.PlayDockingTouchdown();
                     if (EngineAudio.Instance != null) EngineAudio.Instance.PlayDockingTouchdown();
                 }
 
