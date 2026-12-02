@@ -30,6 +30,8 @@ namespace SpaceVR
         public float yawRate = 30f;
         public float rollRate = 70f;
         [Tooltip("Резкость отклика на ручку")] public float angularResponse = 4f;
+        [Tooltip("Насколько быстро гасится вращение после отпускания ручки")]
+        public float releaseDamping = 10f;
 
         [Header("Тестовый ввод без руля")]
         public bool keyboardAndGamepad = true;
@@ -235,6 +237,13 @@ namespace SpaceVR
             var target = _right * (Pitch * pitchRate) + _up * (Yaw * yawRate) - _fwd * (Roll * rollRate);   // в Unity +вращение вокруг «вперёд» = крен влево
             var targetW = transform.TransformDirection(target) * Mathf.Deg2Rad;
             _rb.angularVelocity = Vector3.Lerp(_rb.angularVelocity, targetW, 1f - Mathf.Exp(-angularResponse * dt));
+
+            // В космосе нет искусственного горизонта, но после отпускания ручки
+            // вращение плавно гасится. Pitch/Roll при этом остаются доступными.
+            var angularLocal = transform.InverseTransformDirection(_rb.angularVelocity);
+            angularLocal.x = Mathf.Lerp(angularLocal.x, 0f, 1f - Mathf.Exp(-releaseDamping * dt));
+            angularLocal.z = Mathf.Lerp(angularLocal.z, 0f, 1f - Mathf.Exp(-releaseDamping * dt));
+            _rb.angularVelocity = transform.TransformDirection(angularLocal);
 
             // Тяга, стрейф, тормоз
             var fwdW = ForwardWorld;

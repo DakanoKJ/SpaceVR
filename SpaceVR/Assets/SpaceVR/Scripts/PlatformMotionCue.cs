@@ -58,6 +58,7 @@ namespace SpaceVR
         private float _kickPitch, _kickRoll;
         private bool _prevBoost;
         private MotionTelemetrySender _sender;
+        private float _nextSenderRetry;
 
         private void Awake()
         {
@@ -70,9 +71,7 @@ namespace SpaceVR
             if (ship != null) ship.Collided += OnCollided;
             if (send4DOF)
             {
-                _sender = new MotionTelemetrySender();
-                _sender.Data.Reset();
-                _sender.Start();
+                StartSender();
             }
         }
 
@@ -105,6 +104,16 @@ namespace SpaceVR
             if (kb != null && kb[emergencyKey].wasPressedThisFrame) ToggleEmergencyStop();
             if (ship == null) return;
             float dt = Mathf.Max(Time.deltaTime, 1e-4f);
+
+            // X-DOF может быть запущен позже Unity или временно закрыть общую
+            // память. Периодически восстанавливаем отправитель, чтобы платформа
+            // не оставалась навсегда в состоянии «не двигается».
+            if (send4DOF && (_sender == null || !_sender.IsSending) &&
+                Time.unscaledTime >= _nextSenderRetry)
+            {
+                StartSender();
+                _nextSenderRetry = Time.unscaledTime + 1f;
+            }
 
             if (ship.Boost && !_prevBoost && ship.Throttle > 0.1f)
             {
@@ -166,6 +175,14 @@ namespace SpaceVR
                 Mathf.Clamp(_accLp.z, -20f, 20f),
                 Mathf.Clamp(_accLp.x, -20f, 20f),
                 Mathf.Clamp(_accLp.y, -20f, 20f));
+        }
+
+        private void StartSender()
+        {
+            _sender?.Dispose();
+            _sender = new MotionTelemetrySender();
+            _sender.Data.Reset();
+            _sender.Start();
         }
 
         private void OnGUI()

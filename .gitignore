@@ -46,6 +46,14 @@ SpaceVR/Assets/Bhaptics/SDK2/Resources/BhapticsSettings.asset*
 __pycache__/
 *.pyc
 
+# --- Сборки и временные отладочные артефакты ---
+Build/
+Builds/
+AgentScripts/
+AgentScripts.meta
+Screenshots/
+Screenshots.meta
+
 # --- ОС ---
 .DS_Store
 Thumbs.db
