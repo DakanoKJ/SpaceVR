@@ -98,11 +98,10 @@ namespace SpaceVR
             if (ship.GetComponent<CockpitEffects>() == null)
                 ship.gameObject.AddComponent<CockpitEffects>();
 
-            if (FindAnyObjectByType<DistantPlanet>() == null)
-            {
-                var pGo = new GameObject("DistantPlanet");
-                pGo.AddComponent<DistantPlanet>();
-            }
+            // Космос не имеет горизонта: не создаём планету/линию горизонта
+            // автоматически. Звёздное поле остаётся единственным фоном.
+            if (ship.GetComponent<CockpitSeatModel>() == null)
+                ship.gameObject.AddComponent<CockpitSeatModel>();
         }
 
         private void EnsureSprite()
