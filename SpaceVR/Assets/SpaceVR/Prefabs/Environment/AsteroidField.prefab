@@ -1,0 +1,82 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &7945043708408570594
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 98999366828192072}
+  - component: {fileID: 3589004753745027623}
+  m_Layer: 0
+  m_Name: AsteroidField
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &98999366828192072
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7945043708408570594}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &3589004753745027623
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7945043708408570594}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1e74a8a3e9695ec468fa46301a45cc59, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpaceVR.AsteroidField
+  player: {fileID: 0}
+  entries:
+  - prefab: {fileID: 6414782847283632236, guid: 4f92e402628f7c644ad53d242bd84508, type: 3}
+    count: 6
+    scaleRange: {x: 0.8, y: 1.6}
+  - prefab: {fileID: 4703447218322176581, guid: 94b2d799593004849a891481e7475424, type: 3}
+    count: 6
+    scaleRange: {x: 0.8, y: 1.6}
+  - prefab: {fileID: 7135355889720874811, guid: 8a038eb6b4eaebc4dbb97c543c0042b1, type: 3}
+    count: 25
+    scaleRange: {x: 0.7, y: 1.5}
+  - prefab: {fileID: 8465183105848955561, guid: 861abfa6e30672f40b7d3ebca30768e4, type: 3}
+    count: 25
+    scaleRange: {x: 0.7, y: 1.5}
+  - prefab: {fileID: 3534220871685067728, guid: 141c8638bac567e47b37f8ea10cff823, type: 3}
+    count: 25
+    scaleRange: {x: 0.7, y: 1.5}
+  - prefab: {fileID: 5888647506157192193, guid: db150141a4ed39340af2832b0abf96db, type: 3}
+    count: 60
+    scaleRange: {x: 0.6, y: 1.6}
+  - prefab: {fileID: 8351407738954562813, guid: 39b2bdbb45873a448bf25be97b164bb7, type: 3}
+    count: 60
+    scaleRange: {x: 0.6, y: 1.6}
+  - prefab: {fileID: 800504423392202328, guid: be27360f5dde24d47acbff18bcc70540, type: 3}
+    count: 60
+    scaleRange: {x: 0.6, y: 1.6}
+  - prefab: {fileID: 11091725135596997, guid: 2d6af836b675e9d4a810cd8ce54d7990, type: 3}
+    count: 60
+    scaleRange: {x: 0.6, y: 1.6}
+  innerRadius: 120
+  outerRadius: 1500
+  recycleRadius: 1800
+  aheadBias: 0.6
+  seed: 12345
+  checksPerFrame: 25
+  spinDistance: 550

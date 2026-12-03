@@ -1,0 +1,29 @@
+CC0 1.0 Universal (Public Domain Dedication) Space Assets imported into SpaceVR
+===================================================================================
+
+1. SKY_CC0_Panorama.png (4096x2048 Equirectangular 360° Sci-Fi Galaxy & Nebula Skybox)
+   - Source: Kenney "Skyboxes Space" — skybox-space-galaxy.png
+   - Page: https://opengameart.org/content/skyboxes-space
+   - License: CC0 1.0 Universal (Public Domain)
+
+2. TEX_CC0_Planet_GasCyan.png (2048x1024 Equirectangular Cyan Gas Giant)
+   TEX_CC0_Planet_GasGiant.png (2048x1024 Equirectangular Banded Gas Giant)
+   TEX_CC0_Planet_GasCrimson.png (2048x1024 Equirectangular Crimson/Purple Gas Giant)
+   TEX_CC0_Planet_Ocean.png (2048x1024 Equirectangular Oceanic Planet)
+   TEX_CC0_Planet_Volcanic.png (2048x1024 Equirectangular Volcanic/Basalt Planet)
+   - Source: "Planetary Textures 2048x1024" (Gas_Planets_2048x1024.zip, Oceanic-Clouds-EQUIRECTANGULAR-1, Fungal-EQUIRECTANGULAR-2)
+   - Page: https://opengameart.org/content/planetary-textures-2048x1024
+   - License: CC0 1.0 Universal (Public Domain)
+
+3. TEX_CC0_Planet_Ice.png (1024x512 Equirectangular Snowy/Ice World — snowy_03)
+   TEX_CC0_Planet_Alien.png (1024x512 Equirectangular Methane Exoplanet — methane_02)
+   TEX_CC0_Planet_Desert.png (1024x512 Equirectangular Arid Desert World — arid_03)
+   TEX_CC0_Planet_Moon.png (1024x512 Equirectangular Dusty Rocky Moon — dusty_05)
+   - Source: Screaming Brain Studios "Planet Surface Textures"
+   - Page: https://opengameart.org/content/planet-surface-textures
+   - License: CC0 1.0 Universal (Public Domain)
+
+4. SKY_CC0_Stars.png (2048x2048 Seamless Starfield & Faint Nebulae — nightskycolor.png)
+   - Source: "Night sky, stars and galaxies"
+   - Page: https://opengameart.org/content/night-sky-stars-and-galaxies
+   - License: CC0 1.0 Universal (Public Domain)
