@@ -1,29 +1,22 @@
 # bHaptics events for SpaceVR
 
-The Flight scene initializes SDK2 through the root `[bhaptics]` prefab. Keep this
-object at the scene root: the SDK marks it `DontDestroyOnLoad`.
+The Flight scene initializes SDK2 through `HapticsRig` (`BhapticsSDK2` + `HapticVestVisualizer`) and loads the baked event library from `Assets/SpaceVR/Resources/SpaceVR/HapticEventLibrary.asset` (`Assets/SpaceVR/Config/Haptics/Events/*.asset`).
 
-Create and deploy these event keys in the bHaptics app before building on the
-machine that has access to the bHaptics account:
+## Event Keys (8 Active Events)
 
-| Event key | Use |
-| --- | --- |
-| `CollisionFront` | Forward impact |
-| `CollisionBack` | Rear impact |
-| `CollisionLeft` | Left-side impact |
-| `CollisionRight` | Right-side impact |
-| `ReactorOverheat` | Reactor overheating warning |
-| `EngineSurge` | Engine surge |
-| `CoolantPurge` | Coolant purge |
-| `TractorBeamDocking` | Tractor-beam capture and docking |
+| Event key | Method in `HapticFeedbackManager` | Use |
+| --- | --- | --- |
+| `collision_impact` | `PlayCollision(direction, deltaV)` | Directional hull impact (front/back/left/right/elevation) |
+| `boost_ignition` | `PlayBoostIgnition(intensity)` | Afterburner / boost ignition wave across back motors |
+| `reactor_overheat` | `PlayReactorOverheat(intensity)` | Pulsing chest/back alert when core temperature >= 700 °C |
+| `coolant_purge` | `PlayCoolantPurge(intensity)` | Downward sweep when emergency coolant is purged |
+| `tractor_beam_docking` | `PlayTractorBeamDocking(intensity)` | Spiral pull when station tractor beam captures the ship |
+| `docking_touchdown` | `PlayDockingTouchdown(intensity)` | Bottom-up compression pulse on hangar pad touchdown |
+| `ship_destroyed` | `PlayShipDestroyed(intensity)` | Full-vest shockwave on hull destruction |
+| `data_collected` | `PlayDataCollected(intensity)` | Ascending pulse when a data beacon download reaches 100% |
 
-The gameplay calls use these exact, case-sensitive keys from
-`HapticFeedbackManager`. Assign vest patterns to the events in bHaptics Designer
-or Portal, then deploy the app and refresh it in the Unity Developer Window.
-The imported SDK settings currently contain only the cached `ship` event; the
-other event patterns must be created and deployed from the account-owning PC.
+## Direct Mode vs Developer Portal Mode
 
-App ID and API key are intentionally blank in `BhapticsSettings.asset`. Link the
-app in the Unity Editor on the authorized machine, then build there. Do not
-commit the credentials. The Windows target also needs bHaptics Player installed,
-running, and paired with the vest.
+- **Works out of the box with a physical TactSuit & bHaptics Player:** Even with blank `appId`/`apiKey` in `BhapticsSettings.asset`, `HapticFeedbackManager` calls `BhapticsLibrary.Initialize("SpaceVR_Local", ...)` and sends 40-motor dot frames via `BhapticsLibrary.PlayMotors` using the baked `HapticEventLibrary`.
+- **Optional Portal `.tact` deployment:** Create the 8 exact keys above in bHaptics Developer Portal / Designer, fill `App ID` and `API Key` in `Assets/Bhaptics/SDK2/Resources/BhapticsSettings.asset`, and click **Deploy / Refresh**. `HapticFeedbackManager` automatically switches any portal-registered key to `BhapticsLibrary.PlayParam`.
+- **In-game visualizer:** Press `F9` (`Alt+1`..`Alt+8`) in Play Mode to test every haptic pattern live.

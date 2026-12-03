@@ -49,6 +49,8 @@ __pycache__/
 # --- Сборки и временные отладочные артефакты ---
 Build/
 Builds/
+!ReleaseBuild/
+!SpaceVR/ReleaseBuild/
 AgentScripts/
 AgentScripts.meta
 Screenshots/

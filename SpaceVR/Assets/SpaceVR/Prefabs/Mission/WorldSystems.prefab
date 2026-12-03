@@ -1,0 +1,162 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &602101528601867051
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4469667591204916183}
+  - component: {fileID: 9048572102587029776}
+  - component: {fileID: 5665688903446298362}
+  - component: {fileID: 5463542879106927166}
+  - component: {fileID: 7400115124434006397}
+  m_Layer: 0
+  m_Name: WorldSystems
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &4469667591204916183
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 602101528601867051}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &9048572102587029776
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 602101528601867051}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7e467a4ceac1d3e4fa0f3dfbac25be3e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpaceVR.FloatingOrigin
+  target: {fileID: 0}
+  threshold: 2000
+--- !u!114 &5665688903446298362
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 602101528601867051}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5dfb6b5f596585d469ef7f76f1983b41, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpaceVR.PlatformMotionCue
+  ship: {fileID: 0}
+  intensity: 0.7
+  pitchMin: -15
+  pitchMax: 21
+  rollLimit: 18
+  surgeGain: 0.6
+  swayGain: 0.8
+  pitchRateGain: 0.12
+  rollRateGain: 0.15
+  washout: 1.2
+  accelSmoothing: 0.25
+  maxTiltSpeed: 35
+  vibration: 1.2
+  invertPitch: 0
+  invertRoll: 0
+  send4DOF: 1
+  emergencyStop: 0
+  emergencyKey: 65
+  showIndicator: 0
+--- !u!114 &5463542879106927166
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 602101528601867051}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2389082dbe26bde4098298a6c10b1996, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpaceVR.ReactorDeliveryMission
+  ship: {fileID: 0}
+  missionConfig: {fileID: 11400000, guid: 2bf2f72bf033201419b051f9ca2521a3, type: 2}
+  stationPrefab: {fileID: 3922683828794720175, guid: 29fbb78d51ba73e478159bd3c9dd0e29, type: 3}
+  beaconPrefab: {fileID: 7193639265647585011, guid: 9009655a8e87afe4daefac5eebc82782, type: 3}
+  matHullAsset: {fileID: 2100000, guid: 9eaaa527d7cf1794cb74128fe2cbc919, type: 2}
+  matArmorAsset: {fileID: 2100000, guid: 622485e44606eff4b89be43e8e1d51c6, type: 2}
+  matWhiteAsset: {fileID: 2100000, guid: 507e1173355e6c34f9ce1f467b8a9c39, type: 2}
+  matAccentAsset: {fileID: 2100000, guid: 42e75ac6fe33dc74e8e4bcb5d28ea8c6, type: 2}
+  matGreenAsset: {fileID: 2100000, guid: 09a34750b8baf73469755cf0e3fdbed0, type: 2}
+  matWarningAsset: {fileID: 2100000, guid: f5b948489d404b640a5af23a9f6d024d, type: 2}
+  matHazardAsset: {fileID: 2100000, guid: 5a2766b651383214e8a43ff51e43d3bc, type: 2}
+  matSolarAsset: {fileID: 2100000, guid: 19377d010121ab64c91488c2fb8bca76, type: 2}
+  matBeamAsset: {fileID: 2100000, guid: 90ec53574ef108942a97933c85ca4ef8, type: 2}
+  matBeamCoreAsset: {fileID: 2100000, guid: d7a3c49b5f02c6a43bbde7e9d99222d4, type: 2}
+  matRouteAsset: {fileID: 2100000, guid: 34f324cd819894843b4fd009a913093b, type: 2}
+  matDataLinkAsset: {fileID: 2100000, guid: 7ea288c4d6daeff4198e4716053422c9, type: 2}
+  matVrFadeAsset: {fileID: 2100000, guid: 83006312e9c53ee40b815685e2aebef9, type: 2}
+  stationDistance: 12000
+  hangarLength: 160
+  hangarWidth: 60
+  hangarHeight: 32
+  waypointTextUpdateRate: 10
+  baseDecayRate: 0.24
+  boostDecayMultiplier: 1.6
+  collisionStabilityPenalty: 12
+  purgeRestoreAmount: 18
+  purgeCooldown: 15
+  beaconCount: 3
+  firstBeaconDistance: 4800
+  legDistance: 6200
+  finalStationLegDistance: 7200
+  minTurnYawDeg: 28
+  maxTurnYawDeg: 48
+  maxTurnPitchDeg: 16
+  maxRoutePitchDeg: 20
+  routeSeed: 4077
+  beaconScanRadius: 115
+  beaconDownloadDuration: 3.5
+  beaconDecayRate: 0.15
+  approachDistance: 650
+  maxDockingSpeed: 90
+  maxDockingAngle: 65
+  captureRadius: 32
+  captureDepth: 65
+--- !u!114 &7400115124434006397
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 602101528601867051}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c3844dba900690d4f855133e1c43611a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpaceVR.RingCourse
+  ship: {fileID: 0}
+  ringCount: 10
+  ringRadius: 20
+  tubeRadius: 0.9
+  spacing: 350
+  firstDistance: 250
+  maxTurn: 8
+  maxPitchTurn: 4
+  maxPathPitch: 15
+  clearRadius: 45
+  seed: 2026
+  repairPerRing: 5

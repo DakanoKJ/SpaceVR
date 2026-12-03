@@ -13,3 +13,4 @@
 *.wav binary
 *.mp3 binary
 SpaceVR/Build/** filter=lfs diff=lfs merge=lfs -text
+SpaceVR/ReleaseBuild/** filter=lfs diff=lfs merge=lfs -text

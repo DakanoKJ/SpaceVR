@@ -12,25 +12,39 @@ namespace SpaceVR.Editor
         [MenuItem("SpaceVR/Собрать Windows VR (Development)")]
         public static void BuildWindowsVR()
         {
+            BuildPlayer(Path.Combine("Build", "Windows"), BuildOptions.Development, "Development", cleanOutputDir: false);
+        }
+
+        [MenuItem("SpaceVR/Собрать Windows VR (Release)")]
+        public static void BuildWindowsVRRelease()
+        {
+            BuildPlayer("ReleaseBuild", BuildOptions.None, "Release", cleanOutputDir: true);
+        }
+
+        private static void BuildPlayer(string relativeFolder, BuildOptions options, string label, bool cleanOutputDir)
+        {
             HelixStationImporter.Prepare();
             ConfigureAudio();
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;
-            string outputPath = Path.Combine(projectRoot, "Build", "Windows", "SpaceVR.exe");
-            Directory.CreateDirectory(Path.GetDirectoryName(outputPath));
+            string outputDir = Path.Combine(projectRoot, relativeFolder);
+            if (cleanOutputDir && Directory.Exists(outputDir))
+                Directory.Delete(outputDir, true);
+            Directory.CreateDirectory(outputDir);
+            string outputPath = Path.Combine(outputDir, "SpaceVR.exe");
 
-            var options = new BuildPlayerOptions
+            var buildOptions = new BuildPlayerOptions
             {
                 scenes = new[] { "Assets/SpaceVR/Scenes/Flight.unity" },
                 locationPathName = outputPath,
                 target = BuildTarget.StandaloneWindows64,
-                options = BuildOptions.Development
+                options = options
             };
 
-            BuildReport report = BuildPipeline.BuildPlayer(options);
+            BuildReport report = BuildPipeline.BuildPlayer(buildOptions);
             if (report.summary.result != BuildResult.Succeeded)
-                throw new BuildFailedException($"Сборка SpaceVR не удалась: {report.summary.result}, ошибок: {report.summary.totalErrors}");
+                throw new BuildFailedException($"Сборка SpaceVR ({label}) не удалась: {report.summary.result}, ошибок: {report.summary.totalErrors}");
 
-            Debug.Log($"[SpaceVR] Windows VR Development build готов: {outputPath}");
+            Debug.Log($"[SpaceVR] Windows VR {label} build готов: {outputPath}");
         }
 
         private static void ConfigureAudio()

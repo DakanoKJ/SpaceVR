@@ -27,149 +27,7 @@ namespace SpaceVR.EditorTools
         public static void Build()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-            foreach (var f in new[] { "Scenes", "Textures", "Settings", "Materials" })
-                if (!AssetDatabase.IsValidFolder(Root + "/" + f)) AssetDatabase.CreateFolder(Root, f);
-
-            var shipPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/Ship.prefab");
-            if (shipPrefab == null)
-            {
-                EditorUtility.DisplayDialog("SpaceVR", "Нет префаба корабля. Сначала: SpaceVR → Настроить материалы и префабы.", "OK");
-                return;
-            }
-
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-
-            // --- Свет и небо ---
-            var sunGo = new GameObject("Sun");
-            var sun = sunGo.AddComponent<Light>();
-            sun.type = LightType.Directional;
-            sun.intensity = 2f;
-            sun.color = new Color(1f, 0.96f, 0.9f);
-            sun.shadows = LightShadows.Soft;
-            sunGo.transform.rotation = Quaternion.Euler(25f, -40f, 0f);
-
-            RenderSettings.skybox = GetSkyMaterial();
-            RenderSettings.sun = sun;
-            RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.035f, 0.04f, 0.06f);
-            RenderSettings.fog = false;
-
-            // --- Постобработка ---
-            var volGo = new GameObject("Global Volume");
-            var vol = volGo.AddComponent<Volume>();
-            vol.isGlobal = true;
-            vol.sharedProfile = GetVolumeProfile();
-
-            // --- Корабль ---
-            var ship = (GameObject)PrefabUtility.InstantiatePrefab(shipPrefab);
-            ship.name = "Ship";
-            var shipRoot = FindDeep(ship.transform, "Ship_Root") ?? ship.transform;
-            var eye = FindDeep(ship.transform, "PILOT_EyePoint");
-            var wheel = FindDeep(ship.transform, "CTRL_Wheel");
-
-            var ctrl = shipRoot.GetComponent<SpaceVR.ShipFlightController>();
-            if (ctrl == null) ctrl = shipRoot.gameObject.AddComponent<SpaceVR.ShipFlightController>();
-            ctrl.eyePoint = eye;
-            ctrl.wheel = wheel;
-            AddHullCollider(shipRoot);
-
-            // Направление «вперёд» корабля — от глаз к рулю; «вверх» — вертикаль мира
-            // (корень модели после импорта повёрнут, его transform.up не годится)
-            Vector3 fwd = Vector3.forward;
-            if (eye != null && wheel != null)
-            {
-                var f = Vector3.ProjectOnPlane(wheel.position - eye.position, Vector3.up);
-                if (f.sqrMagnitude > 1e-4f) fwd = f.normalized;
-            }
-            ctrl.localForward = shipRoot.InverseTransformDirection(fwd);
-            ctrl.localUp = shipRoot.InverseTransformDirection(Vector3.up);
-
-            // --- Пилот: XR Origin в кабине ---
-            var rig = CreateRig(out var cam);
-            // Не делаем XR Origin дочерним объектом корабля: корень модели имеет
-            // масштаб 100 для компенсации масштаба FBX, и этот масштаб иначе
-            // умножает реальные перемещения головы из шлема.
-            rig.transform.SetParent(null, true);
-            rig.transform.position = eye != null ? eye.position : shipRoot.position + Vector3.up * 1.2f;
-            rig.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
-            rig.transform.localScale = Vector3.one;
-            var rigFollower = rig.GetComponent<SpaceVR.CockpitXROriginFollower>();
-            if (rigFollower == null) rigFollower = rig.AddComponent<SpaceVR.CockpitXROriginFollower>();
-            rigFollower.ship = ctrl;
-            rigFollower.eyePoint = eye;
-            // В префабе Starter Assets камера поднята на рост стоящего человека (1.36 м).
-            // Пилот сидит: голова — ровно в точке глаз, смещений нет.
-            cam.transform.localPosition = Vector3.zero;
-            cam.transform.localRotation = Quaternion.identity;
-            if (cam.transform.parent != null && cam.transform.parent != rig.transform) cam.transform.parent.localPosition = Vector3.zero;
-            cam.nearClipPlane = 0.02f;
-            cam.farClipPlane = 20000f;
-            cam.clearFlags = CameraClearFlags.Skybox;
-            cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
-            if (cam.GetComponent<SpaceVR.DesktopFallbackLook>() == null) cam.gameObject.AddComponent<SpaceVR.DesktopFallbackLook>();
-            if (cam.GetComponent<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
-
-            // --- Системы мира ---
-            var sys = new GameObject("World Systems");
-            var fo = sys.AddComponent<SpaceVR.FloatingOrigin>();
-            fo.target = shipRoot;
-
-            var fieldGo = new GameObject("Asteroid Field");
-            var field = fieldGo.AddComponent<SpaceVR.AsteroidField>();
-            field.player = shipRoot;
-            field.entries = BuildEntries();
-
-            var dustGo = new GameObject("Space Dust");
-            var ps = dustGo.AddComponent<ParticleSystem>();
-            var psr = dustGo.GetComponent<ParticleSystemRenderer>();
-            psr.renderMode = ParticleSystemRenderMode.Billboard;
-            psr.sharedMaterial = GetDustMaterial();
-            var dust = dustGo.AddComponent<SpaceVR.SpaceDust>();
-            dust.follow = cam.transform;
-
-            // --- Руль MOZA, Thrustmaster, органы управления, урон, звук, экраны ---
-            var wheelInput = shipRoot.gameObject.AddComponent<SpaceVR.MozaShipInput>();
-            wheelInput.ship = ctrl;
-            var thrustInput = shipRoot.gameObject.AddComponent<SpaceVR.ThrustMasterInput>();
-            thrustInput.ship = ctrl;
-            var inputMgr = shipRoot.gameObject.AddComponent<SpaceVR.InputManager>();
-            inputMgr.mozaInput = wheelInput;
-            inputMgr.thrustmasterInput = thrustInput;
-
-            var anim = shipRoot.gameObject.AddComponent<SpaceVR.CockpitControlsAnimator>();
-            anim.ship = ctrl;
-            anim.wheelInput = wheelInput;
-            if (wheel != null)
-                anim.wheelNormalLocal = wheel.InverseTransformDirection(SpaceVR.CockpitControlsAnimator.WheelNormal(wheel, eye));
-            shipRoot.gameObject.AddComponent<SpaceVR.ShipDamage>();
-            shipRoot.gameObject.AddComponent<SpaceVR.CockpitLighting>().ship = ctrl;
-            shipRoot.gameObject.AddComponent<SpaceVR.CockpitGauges>().ship = ctrl;
-            shipRoot.gameObject.AddComponent<SpaceVR.EngineAudio>();
-            var hud = shipRoot.gameObject.AddComponent<SpaceVR.CockpitHUD>();
-            hud.ship = ctrl;
-            hud.Build(shipRoot);
-            var menu = shipRoot.gameObject.AddComponent<SpaceVR.GameMenuManager>();
-            menu.ship = ctrl;
-
-            // --- Платформа, трасса и миссия доставки реактора на станцию ---
-            var cue = sys.AddComponent<SpaceVR.PlatformMotionCue>();
-            cue.ship = ctrl;
-            var reactorMission = sys.AddComponent<SpaceVR.ReactorDeliveryMission>();
-            reactorMission.ship = ctrl;
-            var course = sys.AddComponent<SpaceVR.RingCourse>();
-            course.ship = ctrl;
-            course.enabled = false; // По умолчанию активна новая миссия доставки реактора
-            EnsureBhapticsInitializer(scene);
-
-            // --- Сохранение ---
-            EditorSceneManager.SaveScene(scene, ScenePath);
-            var list = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();
-            list.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
-            EditorBuildSettings.scenes = list.ToArray();
-            Selection.activeGameObject = shipRoot.gameObject;
-            Debug.Log("[SpaceVR] Сцена полёта собрана: " + ScenePath +
-                      "\nУправление без руля: W/S — газ/тормоз, A/D — крен, ↑/↓ — тангаж, Q/E или ←/→ — рыскание, Z/X — смещение. " +
-                      "Без шлема: обзор с зажатой правой кнопкой мыши.");
+            SpaceVRPrefabBaker.BakeAll();
         }
 
         /// <summary>
@@ -229,7 +87,7 @@ namespace SpaceVR.EditorTools
             Debug.Log("[SpaceVR] XR Origin вынесен из масштабируемого корня корабля и привязан к точке глаз.");
         }
 
-        private static bool EnsureBhapticsInitializer(Scene scene)
+        internal static bool EnsureBhapticsInitializer(Scene scene)
         {
             if (scene.GetRootGameObjects().Any(go => go.name == "[bhaptics]"))
                 return false;
@@ -251,7 +109,7 @@ namespace SpaceVR.EditorTools
 
         // ---------- Пилот ----------
 
-        static GameObject CreateRig(out Camera cam)
+        internal static GameObject CreateRig(out Camera cam)
         {
             // 1) Готовый XR Origin из Starter Assets (с контроллерами) — без перемещения стиками
             var path = AssetDatabase.FindAssets("t:Prefab XR Origin")
@@ -299,7 +157,7 @@ namespace SpaceVR.EditorTools
 
         // ---------- Корабль ----------
 
-        static void AddHullCollider(Transform shipRoot)
+        internal static void AddHullCollider(Transform shipRoot)
         {
             if (shipRoot.GetComponent<BoxCollider>() != null) return;
             var rs = shipRoot.GetComponentsInChildren<Renderer>()
@@ -316,7 +174,7 @@ namespace SpaceVR.EditorTools
 
         // ---------- Астероиды ----------
 
-        static SpaceVR.AsteroidField.Entry[] BuildEntries()
+        internal static SpaceVR.AsteroidField.Entry[] BuildEntries()
         {
             var entries = new System.Collections.Generic.List<SpaceVR.AsteroidField.Entry>();
             foreach (var guid in AssetDatabase.FindAssets("t:Prefab AST_", new[] { Root + "/Prefabs" }))
@@ -334,7 +192,7 @@ namespace SpaceVR.EditorTools
 
         // ---------- Материалы и настройки ----------
 
-        static Material GetDustMaterial()
+        internal static Material GetDustMaterial()
         {
             var m = AssetDatabase.LoadAssetAtPath<Material>(DustMatPath);
             if (m != null) return m;
@@ -346,7 +204,7 @@ namespace SpaceVR.EditorTools
             return m;
         }
 
-        static VolumeProfile GetVolumeProfile()
+        internal static VolumeProfile GetVolumeProfile()
         {
             var p = AssetDatabase.LoadAssetAtPath<VolumeProfile>(VolumePath);
             if (p != null) return p;
@@ -367,7 +225,7 @@ namespace SpaceVR.EditorTools
             return p;
         }
 
-        static Material GetSkyMaterial()
+        internal static Material GetSkyMaterial()
         {
             var m = AssetDatabase.LoadAssetAtPath<Material>(SkyMatPath);
             if (m != null) return m;
@@ -468,7 +326,7 @@ namespace SpaceVR.EditorTools
             return System.Math.Sqrt(-2.0 * System.Math.Log(u1)) * System.Math.Cos(2.0 * System.Math.PI * u2);
         }
 
-        static Transform FindDeep(Transform t, string name)
+        internal static Transform FindDeep(Transform t, string name)
         {
             if (t.name == name) return t;
             foreach (Transform c in t)
