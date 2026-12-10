@@ -7,7 +7,7 @@ using UnityEngine;
 namespace SpaceVR
 {
     /// <summary>
-    /// Управление тактильным жилетом bHaptics TactSuit (8 игровых ивентов).
+    /// Управление тактильным жилетом bHaptics TactSuit (10 игровых ивентов: 4 на базе шаблонов + 6 созданы вручную).
     /// Поддерживает:
     /// 1) Официальные ивенты из bHaptics Developer Portal (PlayParam с durationRatio = 1f, angleX, offsetY);
     /// 2) Автоматический прямой режим по 40 моторам (BhapticsLibrary.PlayMotors), работающий сразу с bHaptics Player
@@ -16,7 +16,7 @@ namespace SpaceVR
     /// </summary>
     public static partial class HapticFeedbackManager
     {
-        // --- 8 основных ивентов жилета ---
+        // --- 10 основных ивентов жилета ---
         public const string CollisionImpactEvent = "collision_impact";
         public const string BoostIgnitionEvent = "boost_ignition";
         public const string ReactorOverheatEvent = "reactor_overheat";
@@ -25,6 +25,8 @@ namespace SpaceVR
         public const string DockingTouchdownEvent = "docking_touchdown";
         public const string ShipDestroyedEvent = "ship_destroyed";
         public const string DataCollectedEvent = "data_collected";
+        public const string HardBrakeEvent = "hard_brake";
+        public const string RingPassEvent = "ring_pass";
 
         // Обратная совместимость со старыми именами констант
         public const string CollisionFrontEvent = CollisionImpactEvent;
@@ -135,6 +137,18 @@ namespace SpaceVR
         public static void PlayDataCollected(float intensity = 0.85f)
         {
             TriggerEvent(DataCollectedEvent, intensity, 0f, 0f, BuildDataCollectedPattern());
+        }
+
+        /// <summary>9. Резкое торможение реверсными дюзами (давление ремней безопасности по груди и плечам).</summary>
+        public static void PlayHardBrake(float intensity = 0.85f)
+        {
+            TriggerEvent(HardBrakeEvent, intensity, 0f, 0.1f, BuildHardBrakePattern());
+        }
+
+        /// <summary>10. Пролёт сквозь энергетическое кольцо или материализация кабины (быстрая круговая волна).</summary>
+        public static void PlayRingPass(float intensity = 0.8f)
+        {
+            TriggerEvent(RingPassEvent, intensity, 0f, 0f, BuildRingPassPattern());
         }
 
         // =========================================================================

@@ -39,6 +39,7 @@ namespace SpaceVR
 
             _canvasPoseInitialized = false;
             BindFromVRMenuBindings(bindings);
+            IntroTransitionController.SetLayerRecursively(_canvasGo, IntroTransitionController.IntroUiLayer);
             PositionCanvasInFrontOfPilot();
         }
 
@@ -90,10 +91,12 @@ namespace SpaceVR
             BuildMainMenuPanel(bindings);
             BuildSettingsPanel(bindings);
             BuildDebriefingPanel(bindings);
+            BuildInitPanel(bindings);
 
             _mainPanelGo.SetActive(true);
             _settingsPanelGo.SetActive(false);
             _debriefingPanelGo.SetActive(false);
+            _initPanelGo.SetActive(false);
             return bindings;
         }
 
@@ -103,6 +106,7 @@ namespace SpaceVR
             _mainPanelGo = b.mainPanelGo;
             _settingsPanelGo = b.settingsPanelGo;
             _debriefingPanelGo = b.debriefingPanelGo;
+            _initPanelGo = b.initPanelGo;
             _topBarStatus = b.topBarStatus;
             _bottomHint = b.bottomHint;
             _briefingHeader = b.briefingHeader;
@@ -114,6 +118,17 @@ namespace SpaceVR
             _debriefRankNote = b.debriefRankNote;
             _debriefBannerBg = b.debriefBannerBg;
             _txtLiveMonitor = b.txtLiveMonitor;
+            _initTitle = b.initTitle;
+            _initSubtitle = b.initSubtitle;
+            _initPercent = b.initPercent;
+            _initLog = b.initLog;
+            _initBarFill = b.initBarFill;
+
+            if (_initPanelGo == null && _panelRoot != null)
+            {
+                BuildInitPanel(b);
+                _initPanelGo.SetActive(false);
+            }
 
             _allButtons.Clear();
             _btnResumeEntry = null;
@@ -316,6 +331,43 @@ namespace SpaceVR
 
             CreateMenuButton(bindings, "Btn_ToMenu", pRt, _debriefingPanelGo, new Vector2(226f, -162f), new Vector2(366f, 64f),
                 "ГЛАВНОЕ МЕНЮ (ESC)", 20);
+        }
+
+        private void BuildInitPanel(VRMenuBindings bindings)
+        {
+            _initPanelGo = CreateEmpty("Panel_Initializing", _panelRoot);
+            bindings.initPanelGo = _initPanelGo;
+            var pRt = _initPanelGo.GetComponent<RectTransform>();
+
+            CreateImage("Init_Card", pRt, Vector2.zero, new Vector2(820f, 380f), _colCardBg);
+            CreateImage("Init_HeaderBg", pRt, new Vector2(0f, 146f), new Vector2(820f, 56f), new Color(0.06f, 0.16f, 0.26f, 0.92f));
+
+            _initTitle = CreateText("Init_Title", pRt, new Vector2(0f, 146f), new Vector2(780f, 44f),
+                "<b>ИНИЦИАЛИЗАЦИЯ СИСТЕМ</b>", 24, TextAnchor.MiddleCenter, _colAccentBright);
+            _initSubtitle = CreateText("Init_Subtitle", pRt, new Vector2(0f, 94f), new Vector2(740f, 32f),
+                "ПОДГОТОВКА БОРТА", 17, TextAnchor.MiddleCenter, _colMuted);
+            _initPercent = CreateText("Init_Percent", pRt, new Vector2(0f, 42f), new Vector2(240f, 48f),
+                "<b>0%</b>", 34, TextAnchor.MiddleCenter, _colWhite);
+
+            var trackGo = CreateImage("Init_BarTrack", pRt, new Vector2(0f, -6f), new Vector2(680f, 22f), new Color(0.03f, 0.08f, 0.13f, 0.96f));
+            var trackRt = trackGo.GetComponent<RectTransform>();
+            var fillGo = CreateImage("Init_BarFill", trackRt, Vector2.zero, new Vector2(8f, 18f), _colAccent);
+            var fillRt = fillGo.GetComponent<RectTransform>();
+            fillRt.anchorMin = new Vector2(0f, 0.5f);
+            fillRt.anchorMax = new Vector2(0f, 0.5f);
+            fillRt.pivot = new Vector2(0f, 0.5f);
+            fillRt.anchoredPosition = Vector2.zero;
+            _initBarFill = fillGo.GetComponent<CurvedMenuImage>();
+            _initBarFill.raycastTarget = false;
+
+            _initLog = CreateText("Init_Log", pRt, new Vector2(0f, -104f), new Vector2(680f, 128f),
+                "", 16, TextAnchor.UpperLeft, _colMuted);
+
+            bindings.initTitle = _initTitle;
+            bindings.initSubtitle = _initSubtitle;
+            bindings.initPercent = _initPercent;
+            bindings.initLog = _initLog;
+            bindings.initBarFill = _initBarFill;
         }
 
         // =========================================================================

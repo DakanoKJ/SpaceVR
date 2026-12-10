@@ -354,7 +354,7 @@ namespace SpaceVR
             HasInput = Mathf.Abs(pitch) > 0.02f || Mathf.Abs(roll) > 0.02f || Mathf.Abs(yaw) > 0.02f || Boost || CoolantPurgePressed || RebootPressed || sliderMoved;
 
             // Если нет InputManager, передаем в корабль напрямую
-            if (InputManager.Instance == null && ship != null && (IsConnected || simulate || kbActive))
+            if (!GameMenuManager.IsMenuBlockingFlight && InputManager.Instance == null && ship != null && (IsConnected || simulate || kbActive))
             {
                 ship.Boost = Boost;
                 ship.SetExternalInput(

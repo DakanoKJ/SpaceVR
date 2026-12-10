@@ -151,7 +151,8 @@ namespace SpaceVR
             if (Passed == 0) { Running = true; _startTime = Time.time; }
             Passed++;
             if (EngineAudio.Instance != null) EngineAudio.Instance.PlayRing();
-            HapticFeedbackManager.PlayDockingTouchdown(0.65f);
+            HapticFeedbackManager.PlayRingPass(0.8f);
+            if (PlatformMotionCue.Instance != null) PlatformMotionCue.Instance.AddImpulse(1.5f, 0f);
             var dmg = ship.GetComponent<ShipDamage>();
             if (dmg != null) dmg.Repair(repairPerRing);
             if (Passed >= _rings.Count)
@@ -159,7 +160,22 @@ namespace SpaceVR
                 _lastTime = Time.time - _startTime;
                 Running = false; Finished = true;
                 if (BestTime < 0f || _lastTime < BestTime) BestTime = _lastTime;
-                StartCoroutine(NextRound());
+                if (GameMenuManager.Instance != null)
+                {
+                    GameMenuManager.Instance.ShowDebriefing(
+                        true,
+                        _lastTime,
+                        100f,
+                        dmg != null ? dmg.Hull01 * 100f : 100f,
+                        ship.MaxSpeedNow,
+                        null,
+                        Passed,
+                        Total);
+                }
+                else
+                {
+                    StartCoroutine(NextRound());
+                }
             }
             Paint();
         }

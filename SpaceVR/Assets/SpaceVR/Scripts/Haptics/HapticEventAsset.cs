@@ -3,6 +3,12 @@ using UnityEngine;
 
 namespace SpaceVR
 {
+    public enum HapticEventOrigin
+    {
+        TemplateBased,
+        CustomEditor
+    }
+
     [Serializable]
     public struct HapticMotorFrame
     {
@@ -19,6 +25,8 @@ namespace SpaceVR
     {
         public string eventKey;
         public string displayName;
+        public HapticEventOrigin origin = HapticEventOrigin.CustomEditor;
+        public string templateSource = "";
         [Range(0.1f, 1.5f)] public float defaultIntensity = 1f;
         public float defaultAngleX = 0f;
         public float defaultOffsetY = 0f;

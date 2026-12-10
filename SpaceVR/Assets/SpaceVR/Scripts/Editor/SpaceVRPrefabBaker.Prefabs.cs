@@ -353,6 +353,7 @@ namespace SpaceVR.EditorTools
 
             GetOrAdd<CockpitSeatModel>(shipRoot.gameObject);
 
+            GetOrAdd<IntroTransitionController>(shipRoot.gameObject);
             var menu = GetOrAdd<GameMenuManager>(shipRoot.gameObject);
             menu.ship = ctrl;
             menu.menuCanvasPrefab = menuPrefab;

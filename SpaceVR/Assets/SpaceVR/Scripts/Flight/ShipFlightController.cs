@@ -166,6 +166,13 @@ namespace SpaceVR
 
         private void Update()
         {
+            if (GameMenuManager.IsMenuBlockingFlight)
+            {
+                Boost = false;
+                Pitch = Yaw = Roll = Throttle = Brake = Strafe = 0f;
+                return;
+            }
+
             if (_external && Time.unscaledTime - _extTime > 0.5f) _external = false;
             if (!keyboardAndGamepad) return;
 

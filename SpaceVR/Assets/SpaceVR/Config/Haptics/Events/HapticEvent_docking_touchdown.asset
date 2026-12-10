@@ -14,7 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SpaceVR.HapticEventAsset
   eventKey: docking_touchdown
   displayName: "\u041A\u0430\u0441\u0430\u043D\u0438\u0435 \u043F\u0430\u043B\u0443\u0431\u044B
-    / \u041A\u043E\u043B\u044C\u0446\u043E"
+    \u0430\u043D\u0433\u0430\u0440\u0430"
+  origin: 0
+  templateSource: "\u0428\u0430\u0431\u043B\u043E\u043D bHaptics: Landing Thump"
   defaultIntensity: 1
   defaultAngleX: 0
   defaultOffsetY: 0

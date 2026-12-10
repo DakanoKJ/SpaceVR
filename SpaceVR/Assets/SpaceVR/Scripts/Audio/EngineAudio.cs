@@ -20,22 +20,33 @@ namespace SpaceVR
         [Range(0f, 1f)] public float turbineWhine = 0.25f;
         [Range(0f, 1f)] public float hullCreaks = 0.6f;
         [Range(0f, 1f)] public float thrusterPuffs = 0.5f;
-        [Header("CC0-сэмплы Kenney")]
+        [Header("CC0-сэмплы Kenney и OpenGameArt")]
         [Range(0f, 1f)] public float sampleEngineVolume = 0.35f;
-        [Range(0f, 1f)] public float sampleBoostVolume = 0.45f;
+        [Range(0f, 1f)] public float sampleBoostVolume = 0.72f;
         [Range(0f, 1f)] public float tractorVolume = 0.65f;
         [Range(0f, 1f)] public float sfxVolume = 0.8f;
+        [Header("Фоновая sci-fi музыка (CC0)")]
+        [Range(0f, 1f)] public float musicVolume = 0.28f;
+        [Range(0f, 1f)] public float menuMusicDucking = 0.72f;
+        public float musicFadeSpeed = 0.6f;
         public int LoadedClipCount { get; private set; }
         public bool TractorAudioPlaying => _tractorSrc != null && _tractorSrc.isPlaying;
         public float EngineSampleVolume => _engineSampleSrc != null ? _engineSampleSrc.volume : 0f;
+        public bool BoostAudioPlaying => _boostSampleSrc != null && _boostSampleSrc.isPlaying;
+        public float BoostSampleVolume => _boostSampleSrc != null ? _boostSampleSrc.volume : 0f;
+        public bool MusicClipLoaded => _musicClip != null;
+        public bool MusicAudioPlaying => _musicSrc != null && _musicSrc.isPlaying;
+        public float MusicCurrentVolume => _musicSrc != null ? _musicSrc.volume : 0f;
+        public bool ShipAudioActive { get; private set; }
 
         private ShipFlightController _ship;
         private ShipDamage _damage;
-        private AudioSource _synthSrc, _sfx, _engineSampleSrc, _boostSampleSrc, _tractorSrc;
+        private AudioSource _synthSrc, _sfx, _engineSampleSrc, _boostSampleSrc, _tractorSrc, _musicSrc;
         private AudioClip _hit, _heavyHit, _ring, _alarm, _beep, _purge, _tractor;
-        private AudioClip _engineLoop, _boostLoop, _thruster, _dockLock, _success, _uiClick, _uiBack;
+        private AudioClip _engineLoop, _boostLoop, _dockLock, _success, _uiClick, _uiBack, _musicClip;
         private EngineSynth _synth;
         private float _alarmNext;
+        private float _boostEngageT;
         private Vector3 _prevInput;
         private bool _prevBoost;
 
@@ -51,6 +62,8 @@ namespace SpaceVR
             _synthSrc.clip = AudioClip.Create("Silence", 1024, 1, AudioSettings.outputSampleRate, false);   // нули: звук целиком из синтезатора
             _synthSrc.loop = true; _synthSrc.spatialBlend = 0f; _synthSrc.playOnAwake = false;
             _synth = go.AddComponent<EngineSynth>();
+            _synth.master = 0f;
+            _synth.engineOn = 0f;
             _synthSrc.Play();
 
             var sfxGo = new GameObject("Audio SFX");
@@ -59,8 +72,7 @@ namespace SpaceVR
             _sfx.spatialBlend = 0f; _sfx.playOnAwake = false;
 
             _engineLoop = LoadClip("spaceEngineLow_000");
-            _boostLoop = LoadClip("spaceEngineLarge_000");
-            _thruster = LoadClip("thrusterFire_001");
+            _boostLoop = LoadClip("jet_afterburner_boost");
             _hit = LoadClip("impactMetal_002") ?? MakeHit();
             _heavyHit = LoadClip("lowFrequency_explosion_000");
             _ring = LoadClip("confirmation_001") ?? MakeChime();
@@ -72,10 +84,14 @@ namespace SpaceVR
             _success = LoadClip("confirmation_004");
             _uiClick = LoadClip("click_001");
             _uiBack = LoadClip("back_001");
+            _musicClip = LoadClip("Music/space_ambient_out_there");
 
             _engineSampleSrc = MakeLoop("Audio Engine CC0", _engineLoop);
             _boostSampleSrc = MakeLoop("Audio Boost CC0", _boostLoop);
+            if (_boostSampleSrc != null) _boostSampleSrc.Stop();
             _tractorSrc = MakeLoop("Audio Tractor CC0", _tractor);
+            _musicSrc = MakeLoop("Audio Music CC0", _musicClip);
+            if (_musicSrc != null) _musicSrc.priority = 64;
         }
 
         private AudioClip LoadClip(string clipName)
@@ -123,51 +139,97 @@ namespace SpaceVR
             float engine = 1f;
             if (dead) engine = 0f;
             bool controllable = _ship != null && _ship.enabled && !dead;
-            float throttle = controllable ? _ship.EffectiveThrottle : 0f;
-            float speed01 = Mathf.Clamp01(_ship.Speed / Mathf.Max(1f, _ship.maxSpeed));
-            bool boost = controllable && _ship.Boost && throttle > 0.1f;
+            bool menuOpen = GameMenuManager.IsMenuBlockingFlight;
+            bool inIntroVoid = IntroTransitionController.Instance != null &&
+                (IntroTransitionController.Instance.IsInBlackVoid || IntroTransitionController.Instance.IsInitializing);
+            bool shipAudioActive = controllable && !menuOpen && !inIntroVoid;
+            ShipAudioActive = shipAudioActive;
+
+            float throttle = shipAudioActive ? _ship.EffectiveThrottle : 0f;
+            float speed01 = _ship != null ? Mathf.Clamp01(_ship.Speed / Mathf.Max(1f, _ship.maxSpeed)) : 0f;
+            bool boost = shipAudioActive && _ship.Boost && throttle > 0.1f;
 
             var s = _synth;
-            s.master = masterVolume;
-            s.engineVol = engineVolume;
-            s.whineVol = turbineWhine;
-            s.creakVol = hullCreaks;
-            s.throttle = dead ? 0f : _ship.EffectiveThrottle;
-            s.speed01 = speed01;
-            s.boost = boost ? 1f : 0f;
-            s.engineOn = engine;
-            s.damage = dmg;
-            s.shake = 0.15f + 0.35f * throttle + 0.4f * dmg;
-            s.buzz = 0f;
+            if (shipAudioActive)
+            {
+                s.master = masterVolume;
+                s.engineVol = engineVolume;
+                s.whineVol = turbineWhine;
+                s.creakVol = hullCreaks;
+                s.throttle = throttle;
+                s.speed01 = speed01;
+                s.boost = boost ? 0.25f : 0f;
+                s.engineOn = engine;
+                s.damage = dmg;
+                s.shake = 0.15f + 0.35f * throttle + 0.4f * dmg;
+                s.buzz = 0f;
+            }
+            else
+            {
+                s.master = 0f;
+                s.engineVol = 0f;
+                s.whineVol = 0f;
+                s.creakVol = 0f;
+                s.throttle = 0f;
+                s.speed01 = 0f;
+                s.boost = 0f;
+                s.engineOn = 0f;
+                s.damage = 0f;
+                s.shake = 0f;
+                s.buzz = 0f;
+            }
 
             // CC0-сэмплы дополняют синтезированный звук и не заменяют старые системные эффекты.
             if (_engineSampleSrc != null)
             {
-                float target = controllable ? masterVolume * engineVolume * sampleEngineVolume * (0.25f + 0.75f * throttle) * engine : 0f;
-                _engineSampleSrc.volume = Mathf.MoveTowards(_engineSampleSrc.volume, target, Time.unscaledDeltaTime * 0.8f);
+                float target = shipAudioActive ? masterVolume * engineVolume * sampleEngineVolume * (0.25f + 0.75f * throttle) * engine : 0f;
+                float fadeRate = shipAudioActive ? 0.8f : 3.0f;
+                _engineSampleSrc.volume = Mathf.MoveTowards(_engineSampleSrc.volume, target, Time.unscaledDeltaTime * fadeRate);
                 _engineSampleSrc.pitch = 0.78f + throttle * 0.32f + speed01 * 0.18f;
             }
             if (_boostSampleSrc != null)
             {
-                float target = boost ? masterVolume * engineVolume * sampleBoostVolume : 0f;
-                _boostSampleSrc.volume = Mathf.MoveTowards(_boostSampleSrc.volume, target, Time.unscaledDeltaTime * 1.2f);
-                _boostSampleSrc.pitch = 0.9f + speed01 * 0.2f;
+                if (boost && !_boostSampleSrc.isPlaying)
+                {
+                    _boostSampleSrc.time = 0f;
+                    _boostSampleSrc.Play();
+                }
+                _boostEngageT = Mathf.MoveTowards(_boostEngageT, boost ? 1f : 0f, Time.unscaledDeltaTime * (boost ? 1.4f : 2.0f));
+                float target = boost ? Mathf.Clamp01(masterVolume * engineVolume * sampleBoostVolume) : 0f;
+                float fadeRate = boost ? 2.2f : (shipAudioActive ? 1.6f : 3.0f);
+                _boostSampleSrc.volume = Mathf.MoveTowards(_boostSampleSrc.volume, target, Time.unscaledDeltaTime * fadeRate);
+                _boostSampleSrc.pitch = Mathf.Lerp(0.84f, 1.06f, _boostEngageT) + speed01 * 0.14f;
+                if (!boost && _boostSampleSrc.isPlaying && _boostSampleSrc.volume <= 0.001f)
+                    _boostSampleSrc.Stop();
             }
-            if (boost && !_prevBoost) PlaySound(_thruster, masterVolume * sfxVolume * 0.65f);
             _prevBoost = boost;
 
-            // маневровые: пшик при начале движения рулём по любой оси
-            var input = new Vector3(_ship.Pitch, _ship.Yaw, _ship.Roll);
-            for (int i = 0; i < 3; i++)
-                if (Mathf.Abs(input[i]) > 0.25f && Mathf.Abs(_prevInput[i]) <= 0.25f) s.Puff(thrusterPuffs * (0.6f + 0.4f * Mathf.Abs(input[i])));
-            _prevInput = input;
-
-            // тревога: поломка или низкая прочность
-            bool low = _damage != null && !dead && _damage.Hull01 < 0.3f;
-            if (low && Time.time >= _alarmNext)
+            if (_musicSrc != null)
             {
-                _alarmNext = Time.time + 2.4f;
-                PlaySound(_beep, masterVolume * sfxVolume * 0.3f);
+                float contextScale = dead ? 0.35f : (menuOpen ? menuMusicDucking : 1f);
+                float targetMusic = Mathf.Clamp01(masterVolume * musicVolume * contextScale);
+                _musicSrc.volume = Mathf.MoveTowards(_musicSrc.volume, targetMusic, Time.unscaledDeltaTime * musicFadeSpeed);
+            }
+
+            if (shipAudioActive)
+            {
+                // маневровые: пшик при начале движения рулём по любой оси
+                var input = new Vector3(_ship.Pitch, _ship.Yaw, _ship.Roll);
+                for (int i = 0; i < 3; i++)
+                    if (Mathf.Abs(input[i]) > 0.25f && Mathf.Abs(_prevInput[i]) <= 0.25f) s.Puff(thrusterPuffs * (0.6f + 0.4f * Mathf.Abs(input[i])));
+                _prevInput = input;
+
+                // тревога: поломка или низкая прочность
+                bool low = _damage != null && !dead && _damage.Hull01 < 0.3f;
+                if (low && Time.time >= _alarmNext)
+                {
+                    _alarmNext = Time.time + 2.4f;
+                    PlaySound(_beep, masterVolume * sfxVolume * 0.3f);
+                }
+            }
+            else
+            {
+                _prevInput = Vector3.zero;
             }
         }
 
@@ -191,6 +253,13 @@ namespace SpaceVR
         public void PlayRing() => PlaySound(_ring, masterVolume * sfxVolume * 0.6f);
         public void PlayDataTick(float progress01) => PlaySound(_beep, masterVolume * sfxVolume * 0.32f, Mathf.Lerp(0.85f, 1.35f, Mathf.Clamp01(progress01)));
         public void PlayCoolantPurge() => PlaySound(_purge, masterVolume * sfxVolume * 0.65f);
+        public void PlayBrakeBurst(float intensity = 0.8f)
+        {
+            if (!ShipAudioActive) return;
+            float k = Mathf.Clamp01(intensity);
+            PlaySound(_purge, masterVolume * sfxVolume * (0.35f + 0.4f * k), Mathf.Lerp(0.68f, 0.84f, k));
+            if (_synth != null) _synth.Puff(0.75f * k);
+        }
         public void PlayDockingTouchdown() => PlaySound(_dockLock, masterVolume * sfxVolume * 0.8f);
         public void PlayMissionSuccess() => PlaySound(_success, masterVolume * sfxVolume * 0.85f);
         public void PlayUiClick() => PlaySound(_uiClick, masterVolume * sfxVolume * 0.55f);

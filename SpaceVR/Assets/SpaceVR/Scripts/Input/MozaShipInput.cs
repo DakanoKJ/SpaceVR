@@ -138,17 +138,21 @@ namespace SpaceVR
             Boost = IsPressed("BTN_South");
             HasInput = Mathf.Abs(s) > 0.02f || Mathf.Abs(p) > 0.02f || ThrottlePedal > 0.02f || BrakePedal > 0.02f || ClutchPedal > 0.02f || Boost;
 
-            if (InputManager.Instance == null)
+            if (!GameMenuManager.IsMenuBlockingFlight)
             {
-                ship.Boost = Boost;
-                ship.SetExternalInput(pitch, yaw, roll, ThrottlePedal, BrakePedal);
+                if (InputManager.Instance == null)
+                {
+                    ship.Boost = Boost;
+                    ship.SetExternalInput(pitch, yaw, roll, ThrottlePedal, BrakePedal);
+                }
+
+                if (Down("BTN_Share")) ship.ResetOrientation();
+                if (Down("BTN_Plus")) ship.flightAssist = Mathf.Min(3f, ship.flightAssist + 0.2f);
+                if (Down("BTN_Minus")) ship.flightAssist = Mathf.Max(0f, ship.flightAssist - 0.2f);
             }
 
-            if (Down("BTN_Share")) ship.ResetOrientation();
             if (Down("BTN_Options")) RecenterHeadset();
             if (Down("BTN_Home") && PlatformMotionCue.Instance != null) PlatformMotionCue.Instance.ToggleEmergencyStop();
-            if (Down("BTN_Plus")) ship.flightAssist = Mathf.Min(3f, ship.flightAssist + 0.2f);
-            if (Down("BTN_Minus")) ship.flightAssist = Mathf.Max(0f, ship.flightAssist - 0.2f);
 
         }
 

@@ -206,6 +206,16 @@ namespace SpaceVR
                 }
             }
 
+            if (GameMenuManager.IsMenuBlockingFlight)
+            {
+                if (_ship != null)
+                {
+                    _ship.Boost = false;
+                    _ship.SetExternalInput(0f, 0f, 0f, 0f, 0f);
+                }
+                return;
+            }
+
             // --- Применение к кораблю ---
             if (_ship != null)
             {

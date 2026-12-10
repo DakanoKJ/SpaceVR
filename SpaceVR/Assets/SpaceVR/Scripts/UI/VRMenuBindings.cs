@@ -31,6 +31,7 @@ namespace SpaceVR
         public GameObject mainPanelGo;
         public GameObject settingsPanelGo;
         public GameObject debriefingPanelGo;
+        public GameObject initPanelGo;
 
         public TextMeshProUGUI topBarStatus;
         public TextMeshProUGUI bottomHint;
@@ -45,6 +46,12 @@ namespace SpaceVR
         public CurvedMenuImage debriefBannerBg;
 
         public TextMeshProUGUI txtLiveMonitor;
+
+        public TextMeshProUGUI initTitle;
+        public TextMeshProUGUI initSubtitle;
+        public TextMeshProUGUI initPercent;
+        public TextMeshProUGUI initLog;
+        public CurvedMenuImage initBarFill;
 
         public List<BakedButtonSlot> buttons = new List<BakedButtonSlot>();
     }

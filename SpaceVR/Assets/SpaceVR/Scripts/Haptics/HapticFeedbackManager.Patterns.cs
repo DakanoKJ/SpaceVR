@@ -264,6 +264,54 @@ namespace SpaceVR
             return steps;
         }
 
+        private static MotorStep[] BuildHardBrakePattern()
+        {
+            // Давление ремней безопасности по груди и плечам при резком реверс-торможении
+            var f1 = new int[VestMotorCount];
+            SetRow(f1, true, false, 0, 95);
+            SetRow(f1, true, false, 1, 90);
+            SetRow(f1, true, false, 2, 80);
+            SetRow(f1, false, true, 0, 30);
+
+            var f2 = new int[VestMotorCount];
+            SetRow(f2, true, false, 1, 65);
+            SetRow(f2, true, false, 2, 60);
+            SetRow(f2, true, false, 3, 55);
+            SetRow(f2, false, true, 1, 20);
+
+            var f3 = new int[VestMotorCount];
+            SetRow(f3, true, false, 2, 30);
+            SetRow(f3, true, false, 3, 25);
+
+            return new[]
+            {
+                new MotorStep { Motors = f1, DurationMs = 115 },
+                new MotorStep { Motors = f2, DurationMs = 130 },
+                new MotorStep { Motors = f3, DurationMs = 120 }
+            };
+        }
+
+        private static MotorStep[] BuildRingPassPattern()
+        {
+            // Быстрая круговая волна по периметру жилета (пролёт энергетического кольца / материализация)
+            var steps = new MotorStep[4];
+            int[] rows = { 0, 1, 3, 4 };
+            int[] vals = { 85, 92, 78, 52 };
+            for (int i = 0; i < 4; i++)
+            {
+                var frame = new int[VestMotorCount];
+                int r = rows[i];
+                SetRow(frame, true, true, r, vals[i]);
+                if (i == 1 || i == 2)
+                {
+                    SetMotor(frame, false, 2, 0, 65); SetMotor(frame, false, 2, 3, 65);
+                    SetMotor(frame, true, 2, 0, 65); SetMotor(frame, true, 2, 3, 65);
+                }
+                steps[i] = new MotorStep { Motors = frame, DurationMs = 95 };
+            }
+            return steps;
+        }
+
         public static HapticMotorFrame[] BuildDefaultFramesForBake(string eventKey)
         {
             MotorStep[] steps = eventKey switch
@@ -276,6 +324,8 @@ namespace SpaceVR
                 DockingTouchdownEvent => BuildTouchdownPattern(),
                 ShipDestroyedEvent => BuildDestroyedPattern(),
                 DataCollectedEvent => BuildDataCollectedPattern(),
+                HardBrakeEvent => BuildHardBrakePattern(),
+                RingPassEvent => BuildRingPassPattern(),
                 _ => null
             };
             if (steps == null) return System.Array.Empty<HapticMotorFrame>();
