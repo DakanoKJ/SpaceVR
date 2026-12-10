@@ -242,6 +242,35 @@ namespace SpaceVR
                 yield return null;
             }
 
+            var xrFollower = FindAnyObjectByType<CockpitXROriginFollower>();
+            var xrCam = xrFollower != null ? xrFollower.GetComponentInChildren<Camera>(true) : null;
+            if (xrFollower != null && xrCam != null && xrFollower.eyePoint != null)
+            {
+                var fallbackLook = xrCam.GetComponent<DesktopFallbackLook>();
+                bool prevFallback = fallbackLook != null && fallbackLook.enabled;
+                if (fallbackLook != null) fallbackLook.enabled = false;
+
+                Vector3 savedCamPos = xrCam.transform.localPosition;
+                Quaternion savedCamRot = xrCam.transform.localRotation;
+
+                // Имитируем OpenXR Floor-origin (шлем на высоте 1.35 м над полом и повёрнут на 35°)
+                xrCam.transform.localPosition = new Vector3(0.15f, 1.35f, -0.20f);
+                xrCam.transform.localRotation = Quaternion.Euler(0f, 35f, 0f);
+                xrFollower.Recenter(false);
+                yield return null;
+
+                float eyeErr = Vector3.Distance(xrCam.transform.position, xrFollower.eyePoint.position);
+                Check(eyeErr < 0.02f,
+                    $"VR-центрирование удерживает камеру в кабине (Floor-origin 1.35м): ошибка {eyeErr:F4} м",
+                    $"VR-центрирование сместило камеру из кабины: ошибка {eyeErr:F3} м");
+
+                xrCam.transform.localPosition = savedCamPos;
+                xrCam.transform.localRotation = savedCamRot;
+                xrFollower.Recenter(false);
+                if (fallbackLook != null) fallbackLook.enabled = prevFallback;
+                yield return null;
+            }
+
             var audio = FindAnyObjectByType<EngineAudio>();
             Check(audio != null && audio.LoadedClipCount == 14,
                 $"Загружены все 14 CC0-клипов (13 SFX + 1 BGM): {(audio != null ? audio.LoadedClipCount : 0)}",
