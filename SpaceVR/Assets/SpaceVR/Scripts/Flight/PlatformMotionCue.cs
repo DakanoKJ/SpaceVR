@@ -25,14 +25,17 @@ namespace SpaceVR
         public float rollLimit = 18f;
 
         [Header("Наклон от ускорений, град на м/с²")]
-        public float surgeGain = 0.6f;
-        public float swayGain = 0.8f;
+        public float surgeGain = 0.75f;
+        public float swayGain = 0.95f;
+        [Header("Прямой наклон от штурвала/руля, град")]
+        [Tooltip("Прямой наклон кресла по тангажу при отклонении штурвала, град")] public float controlPitchGain = 10f;
+        [Tooltip("Прямой крен кресла при крене/повороте штурвалом и рулём, град")] public float controlRollGain = 12f;
         [Header("Толчок от вращения, град на град/с")]
-        public float pitchRateGain = 0.12f;
-        public float rollRateGain = 0.15f;
+        public float pitchRateGain = 0.18f;
+        public float rollRateGain = 0.20f;
         [Tooltip("За сколько секунд толчок от вращения уходит в ноль")] public float washout = 1.2f;
         [Tooltip("Сглаживание ускорений, с")] public float accelSmoothing = 0.25f;
-        [Tooltip("Предельная скорость наклона кресла, град/с")] public float maxTiltSpeed = 35f;
+        [Tooltip("Предельная скорость наклона кресла, град/с")] public float maxTiltSpeed = 55f;
         [Tooltip("Вибрация кресла от тряски корпуса, ударов, торможения и форсажа, град")] public float vibration = 1.2f;
         [Tooltip("Покачивание от турбулентности на высокой скорости и в полёте, град")] public float turbulence = 0.85f;
 
@@ -109,6 +112,11 @@ namespace SpaceVR
         {
             var kb = Keyboard.current;
             if (kb != null && kb[emergencyKey].wasPressedThisFrame) ToggleEmergencyStop();
+            if (ship == null)
+            {
+                ship = FindAnyObjectByType<ShipFlightController>();
+                if (ship != null) ship.Collided += OnCollided;
+            }
             if (ship == null) return;
             float dt = Mathf.Max(Time.deltaTime, 1e-4f);
 
@@ -170,10 +178,15 @@ namespace SpaceVR
             _rateLp = Vector3.Lerp(_rateLp, rate, 1f - Mathf.Exp(-dt / Mathf.Max(0.05f, washout)));
             var rateHp = rate - _rateLp;   // только начало вращения, затем уходит в ноль
 
+            float controlPitch = -ship.Pitch * controlPitchGain; // штурвал на себя (Pitch < 0) -> нос вверх -> кресло назад (+Pitch)
+            float controlRoll = Mathf.Clamp(ship.Roll * 0.85f + ship.Yaw * 0.55f, -1f, 1f) * controlRollGain;
+
             float pitch = surgeGain * _accLp.z          // разгон — кресло назад
+                        + controlPitch                  // устойчивый наклон при манёвре штурвалом
                         + pitchRateGain * -rateHp.x     // нос пошёл вверх — толчок назад
                         + _kickPitch;
             float roll = -swayGain * _accLp.x           // центростремительное ускорение вправо — крен влево (наружу)
+                        + controlRoll                   // устойчивый крен при манёвре штурвалом/рулём
                         + rollRateGain * rateHp.z       // начал крениться вправо — толчок вправо
                         + _kickRoll;
 
@@ -237,10 +250,11 @@ namespace SpaceVR
             float outRoll = (invertRoll ? 1f : -1f) * rollCue;
             // Рыскание — скорость поворота, град/с; ускорения — в осях корабля, м/с²
             var rate = ship != null ? ship.LocalAngularVelocity : Vector3.zero;
+            float vibHeave = Mathf.Sin(Time.time * 43f) * VibrationLevel * 2.5f;
             _sender.Data.Set(outPitch, outRoll, rate.y,
-                Mathf.Clamp(_accLp.z, -20f, 20f),
-                Mathf.Clamp(_accLp.x, -20f, 20f),
-                Mathf.Clamp(_accLp.y, -20f, 20f));
+                Mathf.Clamp(_accLp.z + _kickPitch * 1.2f, -20f, 20f),
+                Mathf.Clamp(_accLp.x + _kickRoll * 1.2f, -20f, 20f),
+                Mathf.Clamp(_accLp.y + vibHeave, -20f, 20f));
         }
 
         private void StartSender()
