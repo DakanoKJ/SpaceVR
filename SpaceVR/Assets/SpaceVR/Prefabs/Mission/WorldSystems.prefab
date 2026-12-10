@@ -66,13 +66,15 @@ MonoBehaviour:
   pitchMin: -15
   pitchMax: 21
   rollLimit: 18
-  surgeGain: 0.6
-  swayGain: 0.8
-  pitchRateGain: 0.12
-  rollRateGain: 0.15
+  surgeGain: 0.75
+  swayGain: 0.95
+  controlPitchGain: 10
+  controlRollGain: 12
+  pitchRateGain: 0.18
+  rollRateGain: 0.2
   washout: 1.2
   accelSmoothing: 0.25
-  maxTiltSpeed: 35
+  maxTiltSpeed: 55
   vibration: 1.2
   turbulence: 0.85
   invertPitch: 0

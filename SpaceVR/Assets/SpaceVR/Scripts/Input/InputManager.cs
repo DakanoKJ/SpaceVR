@@ -27,8 +27,8 @@ namespace SpaceVR
 
         [Header("Thrustmaster руль")]
         public ThrustMasterInput thrustmasterInput;
-        [Tooltip("Использовать Thrustmaster как основной (если primaryDevicePriority = 2)")]
-        public bool useThrustmaster = false;
+        [Tooltip("Использовать Thrustmaster при подключении (включая одновременную работу с MOZA)")]
+        public bool useThrustmaster = true;
 
         [Header("Настройки объединения")]
         [Tooltip("Множитель ввода от Thrustmaster (0–1, если MOZA активен)")]
@@ -79,7 +79,19 @@ namespace SpaceVR
 
             bool tmReady = thrustmasterInput != null && thrustmasterInput.Active;
             bool mozaReady = mozaInput != null && mozaInput.Active;
-            bool tmAllowed = tmReady && (useThrustmaster || !mozaReady || primaryDevicePriority == 2);
+            bool tmAllowed = tmReady;
+            bool tmStickActive = tmAllowed && (
+                Mathf.Abs(thrustmasterInput.pitch) > 0.04f ||
+                Mathf.Abs(thrustmasterInput.roll) > 0.04f ||
+                Mathf.Abs(thrustmasterInput.yaw) > 0.04f ||
+                thrustmasterInput.Boost);
+            bool mozaWheelActive = mozaReady && (
+                Mathf.Abs(mozaInput.yaw) > 0.05f ||
+                Mathf.Abs(mozaInput.pitch) > 0.05f ||
+                mozaInput.Boost);
+            bool mozaPedalsActive = mozaReady && (
+                mozaInput.ThrottlePedal > 0.04f ||
+                mozaInput.BrakePedal > 0.04f);
 
             // --- Определение приоритетного устройства ---
             if (enableSlew && kb != null)
@@ -97,29 +109,17 @@ namespace SpaceVR
             }
             else
             {
-                // Автоматическое переключение с учётом приоритета устройств; Shift не сбрасывает активный руль/джойстик
-                if (primaryDevicePriority == 1)
-                {
-                    if (mozaReady && mozaInput.HasInput)
-                        ActiveDevice = "MOZA";
-                    else if (tmAllowed && thrustmasterInput.HasInput)
-                        ActiveDevice = "THRUSTMASTER";
-                    else if (kbFlightActive)
-                        ActiveDevice = "KEYBOARD";
-                    else
-                        SelectFallbackDevice();
-                }
+                // Автоматическое переключение: активный штурвал Thrustmaster не блокируется подключённым MOZA
+                if (tmStickActive)
+                    ActiveDevice = "THRUSTMASTER";
+                else if (mozaWheelActive || mozaPedalsActive)
+                    ActiveDevice = "MOZA";
+                else if (tmAllowed && thrustmasterInput.HasInput)
+                    ActiveDevice = "THRUSTMASTER";
+                else if (kbFlightActive)
+                    ActiveDevice = "KEYBOARD";
                 else
-                {
-                    if (tmAllowed && thrustmasterInput.HasInput)
-                        ActiveDevice = "THRUSTMASTER";
-                    else if (mozaReady && mozaInput.HasInput)
-                        ActiveDevice = "MOZA";
-                    else if (kbFlightActive)
-                        ActiveDevice = "KEYBOARD";
-                    else
-                        SelectFallbackDevice();
-                }
+                    SelectFallbackDevice();
 
                 if (ActiveDevice == "THRUSTMASTER" && tmAllowed)
                 {
@@ -129,6 +129,14 @@ namespace SpaceVR
                     throttle = thrustmasterInput.ThrottlePedal;
                     brake = thrustmasterInput.BrakePedal;
                     boost = thrustmasterInput.Boost || kbBoost;
+
+                    // Если подключены педали/кнопка форсажа MOZA, они работают совместно со штурвалом Thrustmaster
+                    if (mozaReady)
+                    {
+                        if (mozaInput.ThrottlePedal > 0.04f) throttle = mozaInput.ThrottlePedal;
+                        if (mozaInput.BrakePedal > 0.04f) brake = Mathf.Max(brake, mozaInput.BrakePedal);
+                        if (mozaInput.Boost) boost = true;
+                    }
 
                     Add("BTN_Accelerator", thrustmasterInput.IsPressed("BTN_Accelerator"));
                     Add("BTN_Decelerator", thrustmasterInput.IsPressed("BTN_Decelerator"));
@@ -173,15 +181,6 @@ namespace SpaceVR
                     Add("D", roll > 0f);
                     Add("BTN_LeftShift", boost);
                 }
-            }
-
-            // --- Объединение педалей от двух устройств ---
-            if (useMoza && useThrustmaster && mozaReady && tmReady)
-            {
-                float blendedAccel = Mathf.Lerp(throttle, thrustmasterInput.ThrottlePedal, pedalBlend);
-                float blendedBrake = Mathf.Lerp(brake, thrustmasterInput.BrakePedal, pedalBlend);
-                throttle = blendedAccel;
-                brake = blendedBrake;
             }
 
             // Форсаж при отпущенном тормозе выводит двигатели на полную тягу и не сбрасывает газ

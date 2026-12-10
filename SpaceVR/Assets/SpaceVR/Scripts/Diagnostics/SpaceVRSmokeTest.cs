@@ -191,6 +191,57 @@ namespace SpaceVR
                 $"Автовозврат в главное меню после сессии включён: {menu.debriefAutoReturnSeconds:F0} с",
                 $"Автовозврат в главное меню отключён: {menu.debriefAutoReturnSeconds:F1}");
 
+            var inputMgrTest = FindAnyObjectByType<InputManager>();
+            var mozaTest = FindAnyObjectByType<MozaShipInput>();
+            var tmTest = FindAnyObjectByType<ThrustMasterInput>();
+            if (inputMgrTest != null && mozaTest != null && tmTest != null && motionCue != null)
+            {
+                bool prevMozaSim = mozaTest.simulate;
+                bool prevTmSim = tmTest.simulate;
+                float prevMozaSteer = mozaTest.simSteering;
+                float prevMozaThr = mozaTest.simThrottle;
+                float prevTmPitch = tmTest.simPitch;
+                float prevTmRoll = tmTest.simRoll;
+                float prevTmThr = tmTest.simThrottle;
+
+                mozaTest.simulate = true;
+                mozaTest.simSteering = 0f;
+                mozaTest.simThrottle = 0f;
+                tmTest.simulate = true;
+                tmTest.simPitch = -0.8f;
+                tmTest.simRoll = 0.7f;
+                tmTest.simThrottle = 0.9f;
+
+                float maxCuePitch = 0f, maxCueRoll = 0f;
+                float testEnd = Time.time + 0.35f;
+                while (Time.time < testEnd)
+                {
+                    yield return null;
+                    maxCuePitch = Mathf.Max(maxCuePitch, Mathf.Abs(motionCue.Pitch));
+                    maxCueRoll = Mathf.Max(maxCueRoll, Mathf.Abs(motionCue.Roll));
+                }
+
+                var seatHolo = FindAnyObjectByType<CockpitSeatModel>();
+                float memMag = seatHolo != null ? Mathf.Max(Mathf.Abs(seatHolo.MemoryPitch), Mathf.Abs(seatHolo.MemoryRoll)) : maxCuePitch;
+
+                Check(inputMgrTest.ActiveDevice == "THRUSTMASTER" && ship.Pitch < -0.3f && ship.Roll > 0.2f,
+                    $"Thrustmaster управляет кораблём при подключённом MOZA: dev={inputMgrTest.ActiveDevice}, pitch={ship.Pitch:F2}, roll={ship.Roll:F2}",
+                    $"Thrustmaster заблокирован при подключённом MOZA: dev={inputMgrTest.ActiveDevice}, pitch={ship.Pitch:F2}, roll={ship.Roll:F2}");
+                Check((maxCuePitch > 3f || maxCueRoll > 3f) && memMag > 2f,
+                    $"2DOF/4DOF платформа наклоняется и пишет в 2DOFMemoryDataGrabber: maxPitch={maxCuePitch:F1}°, maxRoll={maxCueRoll:F1}°, shm={memMag:F1}°",
+                    $"2DOF/4DOF платформа не наклоняется: maxPitch={maxCuePitch:F1}°, maxRoll={maxCueRoll:F1}°, shm={memMag:F1}°");
+
+                mozaTest.simulate = prevMozaSim;
+                mozaTest.simSteering = prevMozaSteer;
+                mozaTest.simThrottle = prevMozaThr;
+                tmTest.simulate = prevTmSim;
+                tmTest.simPitch = prevTmPitch;
+                tmTest.simRoll = prevTmRoll;
+                tmTest.simThrottle = prevTmThr;
+                ship.ResetToSpawn();
+                yield return null;
+            }
+
             var audio = FindAnyObjectByType<EngineAudio>();
             Check(audio != null && audio.LoadedClipCount == 14,
                 $"Загружены все 14 CC0-клипов (13 SFX + 1 BGM): {(audio != null ? audio.LoadedClipCount : 0)}",

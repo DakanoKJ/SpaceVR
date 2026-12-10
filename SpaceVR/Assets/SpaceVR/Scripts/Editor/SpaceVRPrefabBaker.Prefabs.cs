@@ -325,6 +325,7 @@ namespace SpaceVR.EditorTools
             var inputMgr = GetOrAdd<InputManager>(shipRoot.gameObject);
             inputMgr.mozaInput = wheelInput;
             inputMgr.thrustmasterInput = thrustInput;
+            inputMgr.useThrustmaster = true;
 
             var anim = GetOrAdd<CockpitControlsAnimator>(shipRoot.gameObject);
             anim.ship = ctrl;
