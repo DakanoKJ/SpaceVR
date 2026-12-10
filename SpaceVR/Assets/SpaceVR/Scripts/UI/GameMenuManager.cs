@@ -23,15 +23,20 @@ namespace SpaceVR
         [Header("Настройки")]
         public bool showMenuAtStart = true;
         public Key toggleKey = Key.Escape;
+        [Tooltip("Автоматический возврат в главное меню после завершения сессии, с (0 — выкл)")]
+        public float debriefAutoReturnSeconds = 10f;
 
         [Header("Запечённый префаб меню")]
         public GameObject menuCanvasPrefab;
 
         // Панели
-        public enum MenuState { Hidden, MainMenu, Settings, MissionDebriefing }
+        public enum MenuState { Hidden, MainMenu, Settings, MissionDebriefing, Initializing }
         public MenuState CurrentState { get; private set; } = MenuState.Hidden;
+        public static bool IsMenuBlockingFlight => Instance != null && Instance.CurrentState != MenuState.Hidden;
 
         public int SelectedIndex => _navIndex;
+        public float DebriefAutoReturnRemaining => CurrentState == MenuState.MissionDebriefing && _debriefReturnAt > 0f
+            ? Mathf.Max(0f, _debriefReturnAt - Time.unscaledTime) : -1f;
 
         // Ссылки на системы игры
         private ThrustMasterInput _thrustmaster;
@@ -42,6 +47,7 @@ namespace SpaceVR
         private ReactorDeliveryMission _reactorMission;
         private RingCourse _ringCourse;
         private ShipDamage _damage;
+        private IntroTransitionController _intro;
 
         // UI объекты
         private GameObject _canvasGo;
@@ -51,6 +57,7 @@ namespace SpaceVR
         private GameObject _mainPanelGo;
         private GameObject _settingsPanelGo;
         private GameObject _debriefingPanelGo;
+        private GameObject _initPanelGo;
 
         // Общая шапка и подвал
         private TextMeshProUGUI _topBarStatus;
@@ -81,6 +88,13 @@ namespace SpaceVR
         private MenuButtonEntry _btnAudioVol;
         private MenuButtonEntry _btnBrightness;
         private TextMeshProUGUI _txtLiveMonitor;
+
+        // Панель инициализации
+        private TextMeshProUGUI _initTitle;
+        private TextMeshProUGUI _initSubtitle;
+        private TextMeshProUGUI _initPercent;
+        private TextMeshProUGUI _initLog;
+        private CurvedMenuImage _initBarFill;
 
         // Палитра sci-fi HUD
         private readonly Color _colWhite = new Color(0.92f, 0.96f, 1.00f);
@@ -139,6 +153,7 @@ namespace SpaceVR
         private int _lastNavDirection;
         private float _nextNavTime;
         private float _nextHeaderRefresh;
+        private float _debriefReturnAt = -1f;
         private bool _prevSubmit;
         private bool _prevCancel;
 
@@ -174,12 +189,14 @@ namespace SpaceVR
             _reactorMission = FindAnyObjectByType<ReactorDeliveryMission>();
             _ringCourse = FindAnyObjectByType<RingCourse>();
             _damage = ship != null ? ship.GetComponent<ShipDamage>() : null;
+            _intro = GetComponent<IntroTransitionController>() ?? gameObject.AddComponent<IntroTransitionController>();
 
             LoadSettings();
             BuildMenuUI();
 
             if (showMenuAtStart)
             {
+                _intro.EnterBlackVoid();
                 OpenMainMenu();
             }
             else
@@ -209,6 +226,16 @@ namespace SpaceVR
 
             if (CurrentState == MenuState.Settings && _txtLiveMonitor != null)
                 UpdateLiveMonitor();
+
+            if (CurrentState == MenuState.MissionDebriefing && _debriefReturnAt > 0f)
+            {
+                UpdateDebriefCountdownHint();
+                if (Time.unscaledTime >= _debriefReturnAt)
+                {
+                    _debriefReturnAt = -1f;
+                    OpenMainMenu();
+                }
+            }
         }
 
         private void LateUpdate()
@@ -218,6 +245,8 @@ namespace SpaceVR
 
         private void UpdateMenuInput()
         {
+            if (CurrentState == MenuState.Initializing) return;
+
             var kb = Keyboard.current;
             var gp = Gamepad.current;
 
@@ -323,16 +352,18 @@ namespace SpaceVR
             if (_canvasGo == null) BuildMenuUI();
             PositionCanvasInFrontOfPilot();
 
+            _debriefReturnAt = -1f;
             CurrentState = MenuState.MainMenu;
             SetCanvasActive(true);
             _mainPanelGo.SetActive(true);
             _settingsPanelGo.SetActive(false);
             _debriefingPanelGo.SetActive(false);
+            if (_initPanelGo != null) _initPanelGo.SetActive(false);
             Time.timeScale = 0f;
             Cursor.visible = true;
             Cursor.lockState = CursorLockMode.None;
 
-            if (_reactorMission != null)
+            if (_reactorMission != null && (_intro == null || _intro.IsCompleted || _intro.State == IntroTransitionController.IntroState.Inactive))
                 _reactorMission.SetCockpitVisible(true);
 
             UpdateResumeButtonText();
@@ -349,10 +380,12 @@ namespace SpaceVR
             if (CurrentState == MenuState.MainMenu && _navIndex >= 0)
                 _lastMainMenuIndex = _navIndex;
 
+            _debriefReturnAt = -1f;
             CurrentState = MenuState.Settings;
             _mainPanelGo.SetActive(false);
             _settingsPanelGo.SetActive(true);
             _debriefingPanelGo.SetActive(false);
+            if (_initPanelGo != null) _initPanelGo.SetActive(false);
             _submitFlashIndex = -1;
             UpdateSettingsLabels();
             ConfigureNavigation(_settingsPanelGo, 0);
@@ -372,6 +405,7 @@ namespace SpaceVR
             _mainPanelGo.SetActive(false);
             _settingsPanelGo.SetActive(false);
             _debriefingPanelGo.SetActive(true);
+            if (_initPanelGo != null) _initPanelGo.SetActive(false);
 
             _debriefTitle.text = success
                 ? "<color=#32FF7A>● МИССИЯ ВЫПОЛНЕНА ●</color>\n<size=20><color=#CDE8F5>ДАННЫЕ СОБРАНЫ И ДОСТАВЛЕНЫ НА СТАНЦИЮ</color></size>"
@@ -414,14 +448,29 @@ namespace SpaceVR
             Cursor.visible = true;
             Cursor.lockState = CursorLockMode.None;
             _submitFlashIndex = -1;
+            _debriefReturnAt = debriefAutoReturnSeconds > 0f ? Time.unscaledTime + debriefAutoReturnSeconds : -1f;
             ConfigureNavigation(_debriefingPanelGo, 0);
             UpdateTopBarStatus();
-            if (_bottomHint != null)
+            UpdateDebriefCountdownHint();
+        }
+
+        private void UpdateDebriefCountdownHint()
+        {
+            if (_bottomHint == null) return;
+            if (_debriefReturnAt > 0f)
+            {
+                int sec = Mathf.CeilToInt(Mathf.Max(0f, _debriefReturnAt - Time.unscaledTime));
+                _bottomHint.text = $"R / A / ENTER — ПОВТОРИТЬ   •   B / ESC — МЕНЮ   •   АВТОВОЗВРАТ: {sec} С";
+            }
+            else
+            {
                 _bottomHint.text = "R / A / ENTER — ПОВТОРИТЬ   •   B / ESC — ГЛАВНОЕ МЕНЮ";
+            }
         }
 
         public void CloseAll()
         {
+            _debriefReturnAt = -1f;
             CurrentState = MenuState.Hidden;
             SetCanvasActive(false);
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
@@ -430,6 +479,11 @@ namespace SpaceVR
 
         public void ResumeOrRestart()
         {
+            if (_intro != null && _intro.IsInBlackVoid)
+            {
+                StartReactorMission();
+                return;
+            }
             bool completed = _reactorMission != null && _reactorMission.enabled &&
                 (_reactorMission.State == ReactorDeliveryMission.MissionState.Docked ||
                  _reactorMission.State == ReactorDeliveryMission.MissionState.Failed);
@@ -438,6 +492,16 @@ namespace SpaceVR
         }
 
         public void StartReactorMission()
+        {
+            if (_intro != null && _intro.IsInBlackVoid)
+            {
+                BeginModeInitialization("РЕЖИМ: ДОСТАВКА ДАННЫХ НА «ОРИОН-7»", StartReactorMissionImmediate);
+                return;
+            }
+            StartReactorMissionImmediate();
+        }
+
+        private void StartReactorMissionImmediate()
         {
             CloseAll();
             if (_ringCourse != null) _ringCourse.enabled = false;
@@ -456,6 +520,16 @@ namespace SpaceVR
         }
 
         public void StartRingCourse()
+        {
+            if (_intro != null && _intro.IsInBlackVoid)
+            {
+                BeginModeInitialization("РЕЖИМ: ТРЕНИРОВКА — КОЛЬЦА", StartRingCourseImmediate);
+                return;
+            }
+            StartRingCourseImmediate();
+        }
+
+        private void StartRingCourseImmediate()
         {
             CloseAll();
             if (_reactorMission != null)
@@ -476,6 +550,59 @@ namespace SpaceVR
             {
                 _ringCourse.enabled = true;
                 _ringCourse.Build(ship.transform.position, ship.ForwardWorld);
+            }
+        }
+
+        private void BeginModeInitialization(string modeLabel, System.Action onComplete)
+        {
+            if (_canvasGo == null) BuildMenuUI();
+            _debriefReturnAt = -1f;
+            CurrentState = MenuState.Initializing;
+            SetCanvasActive(true);
+            _mainPanelGo.SetActive(false);
+            _settingsPanelGo.SetActive(false);
+            _debriefingPanelGo.SetActive(false);
+            if (_initPanelGo != null) _initPanelGo.SetActive(true);
+            if (_initSubtitle != null) _initSubtitle.text = modeLabel;
+            if (_bottomHint != null) _bottomHint.text = "ИДЁТ ИНИЦИАЛИЗАЦИЯ СИСТЕМ КОРАБЛЯ...";
+            UpdateInitPanelVisuals(0f, "КАЛИБРОВКА VR-ОПТИКИ И СЕНСОРОВ", 0);
+
+            _intro.BeginInitialization(modeLabel, onComplete, UpdateInitPanelVisuals);
+        }
+
+        private void UpdateInitPanelVisuals(float progress01, string stageText, int stageIdx)
+        {
+            if (_initPercent != null)
+                _initPercent.text = $"<b>{Mathf.RoundToInt(progress01 * 100f)}%</b>";
+
+            if (_initBarFill != null)
+            {
+                var rt = _initBarFill.rectTransform;
+                rt.sizeDelta = new Vector2(Mathf.Lerp(8f, 680f, progress01), rt.sizeDelta.y);
+                _initBarFill.color = Color.Lerp(_colAccent, _colWhite, progress01 * 0.85f);
+                _initBarFill.SetVerticesDirty();
+            }
+
+            if (_initLog != null)
+            {
+                string[] rows =
+                {
+                    "КАЛИБРОВКА VR-ОПТИКИ И СЕНСОРОВ",
+                    "ЗАПУСК РЕАКТОРА И СИЛОВОЙ УСТАНОВКИ",
+                    "АКТИВАЦИЯ MFD И ГОЛОГРАФИЧЕСКОГО HUD",
+                    "МАТЕРИАЛИЗАЦИЯ КАБИНЫ КОРАБЛЯ"
+                };
+                var sb = new System.Text.StringBuilder();
+                for (int i = 0; i < rows.Length; i++)
+                {
+                    if (i < stageIdx || (progress01 >= 0.999f && i == stageIdx))
+                        sb.AppendLine($"<color=#32FF7A>[OK]</color> <color=#EAF6FF>{rows[i]}</color>");
+                    else if (i == stageIdx)
+                        sb.AppendLine($"<color=#26D6FF>►</color> <b>{rows[i]}</b>");
+                    else
+                        sb.AppendLine($"<color=#526D82>· {rows[i]}</color>");
+                }
+                _initLog.text = sb.ToString().TrimEnd();
             }
         }
 

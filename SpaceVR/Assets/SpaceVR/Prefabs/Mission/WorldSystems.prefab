@@ -74,6 +74,7 @@ MonoBehaviour:
   accelSmoothing: 0.25
   maxTiltSpeed: 35
   vibration: 1.2
+  turbulence: 0.85
   invertPitch: 0
   invertRoll: 0
   send4DOF: 1

@@ -33,7 +33,8 @@ namespace SpaceVR
         [Tooltip("За сколько секунд толчок от вращения уходит в ноль")] public float washout = 1.2f;
         [Tooltip("Сглаживание ускорений, с")] public float accelSmoothing = 0.25f;
         [Tooltip("Предельная скорость наклона кресла, град/с")] public float maxTiltSpeed = 35f;
-        [Tooltip("Вибрация кресла от тряски корпуса, град")] public float vibration = 1.2f;
+        [Tooltip("Вибрация кресла от тряски корпуса, ударов, торможения и форсажа, град")] public float vibration = 1.2f;
+        [Tooltip("Покачивание от турбулентности на высокой скорости и в полёте, град")] public float turbulence = 0.85f;
 
         [Header("Направления (проверить на стенде)")]
         [Tooltip("Инвертировать тангаж на выходе")] public bool invertPitch;
@@ -52,11 +53,16 @@ namespace SpaceVR
         /// <summary>Команда кресла, град: тангаж &gt; 0 — кресло назад (нос вверх), крен &gt; 0 — вправо.</summary>
         public float Pitch { get; private set; }
         public float Roll { get; private set; }
+        public float VibrationLevel { get; private set; }
+        public float TurbulenceLevel { get; private set; }
         public string Status { get; private set; } = "";
 
         private Vector3 _accLp, _rateLp;
         private float _kickPitch, _kickRoll;
+        private float _impactShake;
         private bool _prevBoost;
+        private bool _prevHardBrake;
+        private float _nextBrakeCueTime;
         private MotionTelemetrySender _sender;
         private float _nextSenderRetry;
 
@@ -93,9 +99,10 @@ namespace SpaceVR
 
         private void OnCollided(float deltaV, Vector3 localDir)
         {
-            // удар — короткий рывок кресла против направления удара
+            // удар — короткий рывок кресла против направления удара + затухающая вибрация корпуса
             _kickPitch += Mathf.Clamp(-localDir.z * deltaV * 0.8f, -8f, 8f);
             _kickRoll += Mathf.Clamp(-localDir.x * deltaV * 0.8f, -8f, 8f);
+            _impactShake = Mathf.Clamp01(_impactShake + Mathf.Clamp01(deltaV / 12f));
         }
 
         private void Update()
@@ -115,11 +122,39 @@ namespace SpaceVR
                 _nextSenderRetry = Time.unscaledTime + 1f;
             }
 
-            if (ship.Boost && !_prevBoost && ship.EffectiveThrottle > 0.1f)
+            // В меню, чёрном интро-пространстве и на экране итогов плавно возвращаем капсулу в горизонт
+            if (GameMenuManager.IsMenuBlockingFlight)
+            {
+                float menuStep = maxTiltSpeed * Mathf.Max(Time.unscaledDeltaTime, 1e-4f);
+                Pitch = Mathf.MoveTowards(Pitch, 0f, menuStep);
+                Roll = Mathf.MoveTowards(Roll, 0f, menuStep);
+                VibrationLevel = 0f;
+                TurbulenceLevel = 0f;
+                _impactShake = 0f;
+                _prevBoost = false;
+                _prevHardBrake = false;
+                Send(Pitch, Roll);
+                UpdateStatusText();
+                return;
+            }
+
+            bool boostActive = ship.Boost && ship.EffectiveThrottle > 0.1f;
+            if (boostActive && !_prevBoost)
             {
                 AddImpulse(3.2f, 0f); // толчок кресла назад при старте форсажа
             }
-            _prevBoost = ship.Boost;
+            _prevBoost = boostActive;
+
+            bool hardBrake = ship.Brake > 0.55f && ship.Speed > 18f;
+            if (hardBrake && !_prevHardBrake && Time.time >= _nextBrakeCueTime)
+            {
+                _nextBrakeCueTime = Time.time + 0.65f;
+                float brakeStrength = Mathf.Clamp01(ship.Speed / 90f);
+                AddImpulse(-3.2f * Mathf.Max(0.45f, brakeStrength), 0f); // клевок кресла вперёд при резком торможении
+                HapticFeedbackManager.PlayHardBrake(Mathf.Max(0.5f, brakeStrength));
+                if (EngineAudio.Instance != null) EngineAudio.Instance.PlayBrakeBurst(brakeStrength);
+            }
+            _prevHardBrake = hardBrake;
 
             // Сглаженные ускорения (x — вправо, z — вперёд) и угловые скорости (x — тангаж, z — крен)
             // Корабль может поворачивать носом без мгновенного изменения world velocity.
@@ -141,7 +176,33 @@ namespace SpaceVR
             float roll = -swayGain * _accLp.x           // центростремительное ускорение вправо — крен влево (наружу)
                         + rollRateGain * rateHp.z       // начал крениться вправо — толчок вправо
                         + _kickRoll;
-            // вибрация битого корпуса и рывки при поломках
+
+            // Динамическая вибрация платформы (удары, форсаж, резкое торможение, перегрев, луч захвата)
+            _impactShake = Mathf.MoveTowards(_impactShake, 0f, 1.8f * dt);
+            float vibAmp = _impactShake;
+            if (boostActive) vibAmp += 0.45f;
+            if (hardBrake) vibAmp += 0.55f;
+            var rdm = ReactorDeliveryMission.Instance;
+            if (rdm != null && rdm.isActiveAndEnabled)
+            {
+                if (rdm.CoreTemperature > 600f) vibAmp += 0.35f;
+                if (rdm.State == ReactorDeliveryMission.MissionState.DockingSequence) vibAmp += 0.30f;
+            }
+            VibrationLevel = Mathf.Clamp(vibAmp, 0f, 1.3f);
+
+            float t = Time.time;
+            float vibPitch = Mathf.Sin(t * 47f) * VibrationLevel * vibration;
+            float vibRoll = Mathf.Cos(t * 53f + 1.1f) * VibrationLevel * vibration * 0.85f;
+
+            // Покачивания от турбулентности на высокой скорости и форсаже
+            float speedFactor = Mathf.Clamp01((ship.Speed - 35f) / 110f);
+            TurbulenceLevel = Mathf.Clamp01(speedFactor * 0.75f + (boostActive ? 0.35f : 0f));
+            float turbPitch = (Mathf.PerlinNoise(t * 1.35f, 0.37f) - 0.5f) * 2f * TurbulenceLevel * turbulence;
+            float turbRoll = (Mathf.PerlinNoise(0.71f, t * 1.15f) - 0.5f) * 2f * TurbulenceLevel * turbulence * 1.2f;
+
+            pitch += vibPitch + turbPitch;
+            roll += vibRoll + turbRoll;
+
             _kickPitch = Mathf.MoveTowards(_kickPitch, 0f, 30f * dt);
             _kickRoll = Mathf.MoveTowards(_kickRoll, 0f, 30f * dt);
 
@@ -155,6 +216,11 @@ namespace SpaceVR
             Roll = Mathf.MoveTowards(Roll, roll, step);
 
             Send(Pitch, Roll);
+            UpdateStatusText();
+        }
+
+        private void UpdateStatusText()
+        {
             Status = (emergencyStop ? "СТОП  " : "") +
                      (_sender == null ? "4DOF ВЫКЛ" :
                       _sender.IsSending ? "4DOF OK" :

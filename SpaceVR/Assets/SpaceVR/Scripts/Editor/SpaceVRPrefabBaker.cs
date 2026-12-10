@@ -40,7 +40,7 @@ namespace SpaceVR.EditorTools
         private struct BakedMaterials
         {
             public Material hull, armor, white, accent, green, warning, hazard, solar;
-            public Material beam, beamCore, route, dataLink, vrFade, gateSubtle, cockpitGlow;
+            public Material beam, beamCore, route, dataLink, vrFade, introVoid, gateSubtle, cockpitGlow;
         }
 
         [MenuItem("SpaceVR/Запечь все префабы и сцену")]
@@ -51,6 +51,7 @@ namespace SpaceVR.EditorTools
                 SpaceVRSetup.Run();
 
             EnsureFolders();
+            SpaceVR.Editor.SpaceVRBuild.ConfigureAudio();
 
             var fontAsset = BakeFontAsset();
             var glowTex = BakeSoftGlowTexture();
@@ -208,6 +209,7 @@ namespace SpaceVR.EditorTools
                 route = SaveAdditiveLineMat(ResMatDir + "/MAT_RoutePath.mat", "MAT_RoutePath", new Color(0.18f, 0.82f, 1f, 0.38f)),
                 dataLink = SaveAdditiveLineMat(ResMatDir + "/MAT_DataLink.mat", "MAT_DataLink", new Color(0.22f, 1f, 0.65f, 0.9f)),
                 vrFade = SaveVrFadeMat(ResMatDir + "/MAT_VR_LightFlood.mat"),
+                introVoid = SaveIntroVoidMat(ResMatDir + "/MAT_IntroVoid.mat"),
                 cockpitGlow = SaveParticleGlowMat(ResMatDir + "/MAT_CockpitGlow.mat", glowTex)
             };
             AssetDatabase.SaveAssets();
@@ -288,6 +290,23 @@ namespace SpaceVR.EditorTools
             return SaveOrUpdateMaterialAsset(path, mat);
         }
 
+        private static Material SaveIntroVoidMat(string path)
+        {
+            var sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            var mat = new Material(sh) { name = "MAT_IntroVoid" };
+            var col = new Color(0f, 0f, 0f, 1f);
+            mat.color = col;
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
+            mat.SetFloat("_Surface", 1f);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            mat.SetInt("_ZWrite", 0);
+            mat.SetInt("_ZTest", (int)CompareFunction.Always);
+            mat.renderQueue = 3990;
+            return SaveOrUpdateMaterialAsset(path, mat);
+        }
+
         private static Material SaveParticleGlowMat(string path, Texture2D glowTex)
         {
             var sh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Particles/Standard Unlit");
@@ -325,16 +344,18 @@ namespace SpaceVR.EditorTools
 
         private static HapticEventLibrary BakeHapticEvents()
         {
-            var specs = new (string key, string title, float intensity)[]
+            var specs = new (string key, string title, float intensity, HapticEventOrigin origin, string source)[]
             {
-                (HapticFeedbackManager.CollisionImpactEvent, "Столкновение корпуса", 1.0f),
-                (HapticFeedbackManager.BoostIgnitionEvent, "Запуск форсажа", 1.0f),
-                (HapticFeedbackManager.ReactorOverheatEvent, "Перегрев реактора", 1.0f),
-                (HapticFeedbackManager.CoolantPurgeEvent, "Продувка хладагента", 1.0f),
-                (HapticFeedbackManager.TractorBeamDockingEvent, "Захват лучом станции", 1.0f),
-                (HapticFeedbackManager.DockingTouchdownEvent, "Касание палубы / Кольцо", 1.0f),
-                (HapticFeedbackManager.ShipDestroyedEvent, "Разрушение корабля", 1.0f),
-                (HapticFeedbackManager.DataCollectedEvent, "Сбор данных с маяка", 1.0f)
+                (HapticFeedbackManager.CollisionImpactEvent, "Столкновение корпуса", 1.0f, HapticEventOrigin.TemplateBased, "Шаблон bHaptics: Front/Side Impact"),
+                (HapticFeedbackManager.BoostIgnitionEvent, "Запуск форсажа", 1.0f, HapticEventOrigin.CustomEditor, "Создан вручную в редакторе (40-моторная матрица)"),
+                (HapticFeedbackManager.ReactorOverheatEvent, "Перегрев реактора", 1.0f, HapticEventOrigin.TemplateBased, "Шаблон bHaptics: Heartbeat / Thermal Pulse"),
+                (HapticFeedbackManager.CoolantPurgeEvent, "Продувка хладагента", 1.0f, HapticEventOrigin.CustomEditor, "Создан вручную в редакторе (40-моторная матрица)"),
+                (HapticFeedbackManager.TractorBeamDockingEvent, "Захват лучом станции", 1.0f, HapticEventOrigin.CustomEditor, "Создан вручную в редакторе (40-моторная матрица)"),
+                (HapticFeedbackManager.DockingTouchdownEvent, "Касание палубы ангара", 1.0f, HapticEventOrigin.TemplateBased, "Шаблон bHaptics: Landing Thump"),
+                (HapticFeedbackManager.ShipDestroyedEvent, "Разрушение корабля", 1.0f, HapticEventOrigin.TemplateBased, "Шаблон bHaptics: Explosion Full Vest"),
+                (HapticFeedbackManager.DataCollectedEvent, "Сбор данных с маяка", 1.0f, HapticEventOrigin.CustomEditor, "Создан вручную в редакторе (40-моторная матрица)"),
+                (HapticFeedbackManager.HardBrakeEvent, "Резкое торможение реверсом", 0.9f, HapticEventOrigin.CustomEditor, "Создан вручную в редакторе (40-моторная матрица)"),
+                (HapticFeedbackManager.RingPassEvent, "Пролёт кольца / Материализация", 0.85f, HapticEventOrigin.CustomEditor, "Создан вручную в редакторе (40-моторная матрица)")
             };
 
             var lib = AssetDatabase.LoadAssetAtPath<HapticEventLibrary>(ResHapticLibPath);
@@ -345,7 +366,7 @@ namespace SpaceVR.EditorTools
             }
             lib.events.Clear();
 
-            foreach (var (key, title, intensity) in specs)
+            foreach (var (key, title, intensity, origin, source) in specs)
             {
                 string path = $"{ConfigHapticEventsDir}/HapticEvent_{key}.asset";
                 var ev = AssetDatabase.LoadAssetAtPath<HapticEventAsset>(path);
@@ -356,6 +377,8 @@ namespace SpaceVR.EditorTools
                 }
                 ev.eventKey = key;
                 ev.displayName = title;
+                ev.origin = origin;
+                ev.templateSource = source;
                 ev.defaultIntensity = intensity;
                 ev.frames = HapticFeedbackManager.BuildDefaultFramesForBake(key);
                 EditorUtility.SetDirty(ev);

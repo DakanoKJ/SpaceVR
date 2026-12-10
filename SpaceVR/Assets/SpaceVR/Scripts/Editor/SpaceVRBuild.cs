@@ -47,28 +47,33 @@ namespace SpaceVR.Editor
             Debug.Log($"[SpaceVR] Windows VR {label} build готов: {outputPath}");
         }
 
-        private static void ConfigureAudio()
+        public static void ConfigureAudio()
         {
             const string audioFolder = "Assets/SpaceVR/Resources/SpaceVR/Audio";
             string[] guids = AssetDatabase.FindAssets("t:AudioClip", new[] { audioFolder });
+            int sfxCount = 0;
+            int musicCount = 0;
             foreach (string guid in guids)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 var importer = AssetImporter.GetAtPath(path) as AudioImporter;
                 if (importer == null) continue;
 
-                importer.forceToMono = true;
+                bool isMusic = path.Replace('\\', '/').IndexOf("/Music/", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                importer.forceToMono = !isMusic;
                 importer.loadInBackground = false;
                 var settings = importer.defaultSampleSettings;
-                settings.preloadAudioData = true;
-                settings.loadType = AudioClipLoadType.DecompressOnLoad;
+                settings.preloadAudioData = !isMusic;
+                settings.loadType = isMusic ? AudioClipLoadType.Streaming : AudioClipLoadType.DecompressOnLoad;
                 settings.compressionFormat = AudioCompressionFormat.Vorbis;
                 settings.quality = 0.7f;
                 settings.sampleRateSetting = AudioSampleRateSetting.PreserveSampleRate;
                 importer.defaultSampleSettings = settings;
                 importer.SaveAndReimport();
+                if (isMusic) musicCount++;
+                else sfxCount++;
             }
-            Debug.Log($"[SpaceVR] Настроено CC0-аудиоклипов: {guids.Length} (mono, Vorbis 0.7, Decompress On Load).");
+            Debug.Log($"[SpaceVR] Настроено CC0-аудиоклипов: {sfxCount} SFX (mono, Vorbis 0.7, DecompressOnLoad) + {musicCount} BGM (stereo, Vorbis 0.7, Streaming).");
         }
     }
 }

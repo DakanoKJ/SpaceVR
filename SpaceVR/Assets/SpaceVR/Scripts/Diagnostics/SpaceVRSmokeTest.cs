@@ -101,7 +101,54 @@ namespace SpaceVR
                 Check(menu.menuCanvasPrefab != null,
                     "Меню использует запечённый префаб VR_MenuCanvas",
                     "Не назначен запечённый префаб меню");
+
+                var intro = FindAnyObjectByType<IntroTransitionController>();
+                Check(intro != null && intro.IsInBlackVoid && intro.VoidDomeActive,
+                    "При старте игрок находится в чёрном пространстве с меню перед собой",
+                    $"Некорректное стартовое интро: intro={intro != null}, state={intro?.State}, dome={intro?.VoidDomeActive}");
+
+                Check(menuCamera != null && menuCamera.clearFlags == CameraClearFlags.SolidColor && menuCamera.cullingMask == (1 << IntroTransitionController.IntroUiLayer),
+                    "В чёрном пространстве камера рендерит только UI-слой (планеты, кабина и метки пути скрыты)",
+                    $"Камера в стартовом меню не изолирована: flags={menuCamera?.clearFlags}, mask={menuCamera?.cullingMask}");
+
+                var preAudio = FindAnyObjectByType<EngineAudio>();
+                Check(preAudio != null && !preAudio.ShipAudioActive && preAudio.EngineSampleVolume <= 0.001f,
+                    "В главном меню до инициализации звук двигателя корабля заглушён",
+                    $"Звук двигателя играет в стартовом меню: active={preAudio?.ShipAudioActive}, vol={preAudio?.EngineSampleVolume:F3}");
+
+                var preShip = FindAnyObjectByType<ShipFlightController>();
+                Check(preShip != null && !preShip.Boost && Mathf.Abs(preShip.Pitch) < 0.01f && Mathf.Abs(preShip.Yaw) < 0.01f && Mathf.Abs(preShip.Roll) < 0.01f && preShip.Throttle < 0.01f,
+                    "Навигация по меню не передаёт управляющие команды кораблю",
+                    $"Управление протекло на корабль в меню: boost={preShip?.Boost}, thr={preShip?.Throttle:F2}, yaw={preShip?.Yaw:F2}");
+
                 menu.StartReactorMission();
+                yield return new WaitForSecondsRealtime(0.2f);
+                Check(menu.CurrentState == GameMenuManager.MenuState.Initializing && intro != null && intro.IsInitializing,
+                    "При запуске режима начинается инициализация",
+                    $"Инициализация не запустилась: menu={menu.CurrentState}, intro={intro?.State}");
+
+                if (intro != null)
+                {
+                    float initWaitEnd = Time.realtimeSinceStartup + 5f;
+                    while (intro.IsInitializing && Time.realtimeSinceStartup < initWaitEnd)
+                        yield return null;
+                    yield return null;
+                    Check(intro.IsShattering && intro.ActiveShatterParticleCount >= 50,
+                        $"После инициализации чёрное пространство разлетается на белые частицы: {intro.ActiveShatterParticleCount}",
+                        $"Разлёт белых частиц не зафиксирован: state={intro.State}, particles={intro.ActiveShatterParticleCount}");
+
+                    float domeWaitEnd = Time.realtimeSinceStartup + 4f;
+                    while (intro.VoidDomeActive && Time.realtimeSinceStartup < domeWaitEnd)
+                        yield return null;
+                    Check(!intro.VoidDomeActive,
+                        "Чёрное пространство растворилось, кабина пилота открыта",
+                        $"Сфера чёрного пространства осталась активна: state={intro.State}");
+
+                    var postCam = Camera.main;
+                    Check(postCam != null && postCam.clearFlags == CameraClearFlags.Skybox && postCam.cullingMask != (1 << IntroTransitionController.IntroUiLayer),
+                        "После разлёта частиц восстановлены скайбокс и полный рендер сцены",
+                        $"Камера после интро не восстановлена: flags={postCam?.clearFlags}, mask={postCam?.cullingMask}");
+                }
             }
             yield return new WaitForSecondsRealtime(0.2f);
 
@@ -122,13 +169,31 @@ namespace SpaceVR
             HapticFeedbackManager.EnsureInitialized();
             int hapticCount = HapticFeedbackManager.Library != null && HapticFeedbackManager.Library.events != null
                 ? HapticFeedbackManager.Library.events.Count : 0;
-            Check(hapticCount >= 8,
-                $"Запечённая библиотека bHaptics загружена: {hapticCount} ивентов",
-                $"Библиотека bHaptics не полная: {hapticCount}/8");
+            int templateHaptics = 0, customHaptics = 0;
+            if (HapticFeedbackManager.Library != null && HapticFeedbackManager.Library.events != null)
+            {
+                foreach (var he in HapticFeedbackManager.Library.events)
+                {
+                    if (he == null) continue;
+                    if (he.origin == HapticEventOrigin.TemplateBased) templateHaptics++;
+                    else customHaptics++;
+                }
+            }
+            Check(hapticCount >= 10 && templateHaptics >= 4 && customHaptics >= 6,
+                $"Запечённая библиотека bHaptics загружена: {hapticCount} ивентов (шаблонных: {templateHaptics}, ручных: {customHaptics})",
+                $"Библиотека bHaptics не полная: {hapticCount}/10 (шаблонных: {templateHaptics}, ручных: {customHaptics})");
+
+            var motionCue = FindAnyObjectByType<PlatformMotionCue>();
+            Check(motionCue != null && motionCue.vibration > 0f && motionCue.turbulence > 0f,
+                $"2DOF/4DOF платформа: вибрация={motionCue?.vibration:F2}°, турбулентность={motionCue?.turbulence:F2}°",
+                $"Некорректные параметры вибрации/турбулентности платформы");
+            Check(menu.debriefAutoReturnSeconds > 0f,
+                $"Автовозврат в главное меню после сессии включён: {menu.debriefAutoReturnSeconds:F0} с",
+                $"Автовозврат в главное меню отключён: {menu.debriefAutoReturnSeconds:F1}");
 
             var audio = FindAnyObjectByType<EngineAudio>();
             Check(audio != null && audio.LoadedClipCount == 14,
-                $"Загружены все 14 CC0-клипов: {(audio != null ? audio.LoadedClipCount : 0)}",
+                $"Загружены все 14 CC0-клипов (13 SFX + 1 BGM): {(audio != null ? audio.LoadedClipCount : 0)}",
                 $"CC0-клипы загружены не полностью: {(audio != null ? audio.LoadedClipCount : 0)}/14");
             if (audio != null)
             {
@@ -137,6 +202,12 @@ namespace SpaceVR
                 Check(audio.EngineSampleVolume > 0.01f,
                     $"Файловый звук двигателя активен: громкость {audio.EngineSampleVolume:F3}",
                     "Файловый звук двигателя не запустился");
+                Check(audio.MusicClipLoaded && audio.MusicAudioPlaying,
+                    "Фоновая sci-fi музыка CC0 загружена и воспроизводится в цикле",
+                    $"Фоновая sci-fi музыка не воспроизводится: loaded={audio.MusicClipLoaded}, playing={audio.MusicAudioPlaying}");
+                Check(audio.MusicCurrentVolume > 0.01f,
+                    $"Громкость фоновой sci-fi музыки активна: {audio.MusicCurrentVolume:F3}",
+                    $"Громкость фоновой музыки нулевая: {audio.MusicCurrentVolume:F3}");
             }
 
             Check(mission.HangarEntrance != null, "Вход в ангар создан", "Вход в ангар не создан");
@@ -362,6 +433,9 @@ namespace SpaceVR
             Check(ship.Speed > 12f,
                 $"Форсаж разгоняет корабль: {ship.Speed:F1} м/с",
                 $"Форсаж не дал ускорения: {ship.Speed:F1} м/с");
+            Check(audio != null && audio.BoostAudioPlaying && audio.BoostSampleVolume > 0.05f,
+                $"CC0-звук ускорения реактивного двигателя (форсаж) активен: громкость {audio?.BoostSampleVolume:F3}",
+                $"Звук форсажа не активен: playing={audio?.BoostAudioPlaying}, vol={audio?.BoostSampleVolume:F3}");
             ship.Boost = false;
             ship.SetExternalInput(0f, 0f, 0f, 0f, 0f);
             if (inputMgr != null) inputMgr.enabled = prevInputEnabled;

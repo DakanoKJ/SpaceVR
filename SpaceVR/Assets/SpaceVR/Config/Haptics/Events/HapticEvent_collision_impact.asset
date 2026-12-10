@@ -15,6 +15,8 @@ MonoBehaviour:
   eventKey: collision_impact
   displayName: "\u0421\u0442\u043E\u043B\u043A\u043D\u043E\u0432\u0435\u043D\u0438\u0435
     \u043A\u043E\u0440\u043F\u0443\u0441\u0430"
+  origin: 0
+  templateSource: "\u0428\u0430\u0431\u043B\u043E\u043D bHaptics: Front/Side Impact"
   defaultIntensity: 1
   defaultAngleX: 0
   defaultOffsetY: 0

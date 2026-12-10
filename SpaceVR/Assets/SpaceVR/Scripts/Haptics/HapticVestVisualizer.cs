@@ -8,7 +8,7 @@ namespace SpaceVR
     /// <summary>
     /// Встроенный визуализатор и тестовый пульт для жилета bHaptics TactSuit (40 моторов) без наличия устройства.
     /// Также автоматически отслеживает события корабля: включение форсажа, разрушение корпуса и столкновения вне сюжетной миссии.
-    /// Управление: F9 — открыть/скрыть окно, Alt + 1..7 — тест каждого из 7 ивентов.
+    /// Управление: F9 — открыть/скрыть окно, Alt + 1..9 / 0 — тест каждого из 10 ивентов.
     /// </summary>
     public class HapticVestVisualizer : MonoBehaviour
     {
@@ -160,6 +160,8 @@ namespace SpaceVR
                 else if (kb.digit6Key.wasPressedThisFrame) HapticFeedbackManager.PlayDockingTouchdown(1f);
                 else if (kb.digit7Key.wasPressedThisFrame) HapticFeedbackManager.PlayShipDestroyed(1f);
                 else if (kb.digit8Key.wasPressedThisFrame) HapticFeedbackManager.PlayDataCollected(1f);
+                else if (kb.digit9Key.wasPressedThisFrame) HapticFeedbackManager.PlayHardBrake(1f);
+                else if (kb.digit0Key.wasPressedThisFrame) HapticFeedbackManager.PlayRingPass(1f);
             }
         }
 
@@ -194,7 +196,7 @@ namespace SpaceVR
             EnsureStyles();
 
             const float w = 470f;
-            const float h = 545f;
+            const float h = 580f;
             float x0 = Screen.width - w - 16f;
             float y0 = 16f;
 
@@ -233,7 +235,7 @@ namespace SpaceVR
             GUILayout.EndHorizontal();
 
             GUILayout.Space(8f);
-            GUILayout.Label("<b>Тест 8 ивентов</b> <color=#88AABB>(или Alt + 1..8)</color>:", _smallStyle);
+            GUILayout.Label("<b>Тест 10 ивентов</b> <color=#88AABB>(или Alt + 1..9, 0)</color>:", _smallStyle);
 
             // 1. Удары с 4 сторон
             GUILayout.BeginHorizontal();
@@ -255,12 +257,18 @@ namespace SpaceVR
             if (GUILayout.Button("5. Луч стыковки", _btnStyle)) HapticFeedbackManager.PlayTractorBeamDocking(1f);
             GUILayout.EndHorizontal();
 
-            // 6..8
+            // 6..7
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("6. Касание / Кольцо", _btnStyle)) HapticFeedbackManager.PlayDockingTouchdown(1f);
+            if (GUILayout.Button("6. Касание палубы", _btnStyle)) HapticFeedbackManager.PlayDockingTouchdown(1f);
             if (GUILayout.Button("7. Разрушение корабля", _btnStyle)) HapticFeedbackManager.PlayShipDestroyed(1f);
             GUILayout.EndHorizontal();
+
+            // 8..10
+            GUILayout.BeginHorizontal();
             if (GUILayout.Button("8. Сбор маяка данных", _btnStyle)) HapticFeedbackManager.PlayDataCollected(1f);
+            if (GUILayout.Button("9. Резкое торможение", _btnStyle)) HapticFeedbackManager.PlayHardBrake(1f);
+            GUILayout.EndHorizontal();
+            if (GUILayout.Button("0. Пролёт кольца / Материализация кабины", _btnStyle)) HapticFeedbackManager.PlayRingPass(1f);
 
             GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
