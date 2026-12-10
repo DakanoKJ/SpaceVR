@@ -163,6 +163,9 @@ namespace SpaceVR
             var list = new List<XRInputSubsystem>();
             SubsystemManager.GetSubsystems(list);
             foreach (var s in list) s.TryRecenter();
+
+            var follower = CockpitXROriginFollower.Instance ?? FindAnyObjectByType<CockpitXROriginFollower>();
+            if (follower != null) follower.Recenter(deferFrames: true);
         }
     }
 }
