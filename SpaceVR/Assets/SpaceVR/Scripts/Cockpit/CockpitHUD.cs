@@ -278,14 +278,6 @@ namespace SpaceVR
                         _mainNavText.text = $"СТАНЦИЯ  {arrow}  {rdm.DistanceToStation:0} м";
                         _mainNavText.color = aligned ? GoodGreen : color;
                     }
-
-                    if (_mainNavDotRt != null)
-                    {
-                        float nx = Mathf.Clamp(x / Mathf.Max(1f, Mathf.Abs(z)), -1f, 1f);
-                        float ny = Mathf.Clamp(y / Mathf.Max(1f, Mathf.Abs(z)), -1f, 1f);
-                        _mainNavDotRt.anchoredPosition = new Vector2(nx * 140f, ny * 90f);
-                        _mainNavDotImg.color = aligned ? GoodGreen : (z < 0 ? danger : warn);
-                    }
                 }
             }
             else
@@ -301,15 +293,6 @@ namespace SpaceVR
                         : Mathf.Abs(x) > Mathf.Abs(y) ? (x > 0 ? "►" : "◄") : (y > 0 ? "▲" : "▼");
                     _mainNavText.text = $"КОЛЬЦО {rc.Passed + 1}  {arrow}  {d.magnitude:0} м";
                 }
-            }
-
-            // Авиагоризонт (реагирует на крен и тангаж корабля)
-            if (_mainHorizonRt != null)
-            {
-                float bank = Vector3.SignedAngle(ship.UpWorld, Vector3.up, ship.ForwardWorld);
-                float pitchAngle = Mathf.Asin(Mathf.Clamp(ship.ForwardWorld.y, -1f, 1f)) * Mathf.Rad2Deg;
-                _mainHorizonRt.localRotation = Quaternion.Euler(0f, 0f, -bank);
-                _mainHorizonRt.anchoredPosition = new Vector2(0f, Mathf.Clamp(-pitchAngle * 2.2f, -90f, 90f));
             }
         }
 
@@ -327,27 +310,6 @@ namespace SpaceVR
 
                 bool hit = Time.time - _dmg.LastHitTime < 1.5f;
                 _leftHitBanner.text = hit ? $"УДАР -{_dmg.LastHit:0}" : "";
-            }
-
-            var rdm = ReactorDeliveryMission.Instance;
-            if (rdm != null && !rdm.isActiveAndEnabled) rdm = null;
-            if (rdm != null)
-            {
-                float t01 = Mathf.Clamp01((rdm.CoreTemperature - 200f) / 800f);
-                var tc = t01 < 0.55f ? color : t01 < 0.8f ? warn : danger;
-                _leftTempFill.fillAmount = t01;
-                _leftTempFill.color = tc;
-                _leftTempVal.text = $"{rdm.CoreTemperature:0}°C";
-                _leftTempVal.color = tc;
-
-                _leftCoolantVal.text = rdm.PurgeReady ? "ОХЛАДИТЕЛЬ: ГОТОВ [C / P / BTN2]" : $"ОХЛАЖДЕНИЕ: {rdm.PurgeCooldownLeft:0} с";
-                _leftCoolantVal.color = rdm.PurgeReady ? GoodGreen : TextDim;
-            }
-            else
-            {
-                _leftTempFill.fillAmount = 0.25f;
-                _leftTempVal.text = "NOMINAL";
-                _leftCoolantVal.text = "СИСТЕМЫ В НОРМЕ";
             }
 
             _leftAssistFill.fillAmount = Mathf.Clamp01(ship.flightAssist / 3f);
@@ -408,21 +370,15 @@ namespace SpaceVR
                     _consoleSubVal.text = $"{Mathf.RoundToInt(rdm.CurrentBeaconProgress * 100f)}%";
                     _consoleSubVal.color = color;
                 }
-                else if (rdm.PurgeReady)
-                {
-                    if (_consoleBarTitle != null) _consoleBarTitle.text = "ОХЛАДИТЕЛЬ";
-                    _consoleCoolantFill.fillAmount = 1f;
-                    _consoleCoolantFill.color = GoodGreen;
-                    _consoleSubVal.text = "ГОТОВ [C]";
-                    _consoleSubVal.color = GoodGreen;
-                }
                 else
                 {
-                    if (_consoleBarTitle != null) _consoleBarTitle.text = "ОХЛАДИТЕЛЬ";
-                    _consoleCoolantFill.fillAmount = Mathf.Clamp01(1f - rdm.PurgeCooldownLeft / Mathf.Max(0.1f, rdm.purgeCooldown));
-                    _consoleCoolantFill.color = warn;
-                    _consoleSubVal.text = $"{rdm.PurgeCooldownLeft:0} с";
-                    _consoleSubVal.color = warn;
+                    if (_consoleBarTitle != null) _consoleBarTitle.text = "МАЯКИ ДАННЫХ";
+                    float frac = rdm.TotalBeacons > 0 ? Mathf.Clamp01((float)rdm.CollectedBeacons / rdm.TotalBeacons) : 1f;
+                    var col = rdm.AllBeaconsCollected ? GoodGreen : color;
+                    _consoleCoolantFill.fillAmount = frac;
+                    _consoleCoolantFill.color = col;
+                    _consoleSubVal.text = $"{rdm.CollectedBeacons}/{rdm.TotalBeacons}";
+                    _consoleSubVal.color = col;
                 }
                 return;
             }

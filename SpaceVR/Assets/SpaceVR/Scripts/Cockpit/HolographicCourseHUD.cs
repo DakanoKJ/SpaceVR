@@ -31,6 +31,8 @@ namespace SpaceVR
         private CanvasGroup _cg;
         private Sprite _whiteSprite;
         private TMP_FontAsset _tmpFont;
+        private Material _holoUiMat;
+        private Material _holoTmpMat;
         private float _nextTextUpdate;
 
         private RectTransform _progradeRt;
@@ -67,7 +69,34 @@ namespace SpaceVR
             _tmpFont = CockpitHUD.GetTMPFont();
 
             BuildSprite();
+            BuildOverlayMaterials();
             BuildCanvas();
+        }
+
+        private void OnDestroy()
+        {
+            if (_holoUiMat != null) Destroy(_holoUiMat);
+            if (_holoTmpMat != null) Destroy(_holoTmpMat);
+        }
+
+        private void BuildOverlayMaterials()
+        {
+            // ZTest = Always + высокий renderQueue: объекты впереди (астероиды, станция, кольца)
+            // никогда не перекрывают и не «засвечивают» коллимированную голограмму курса.
+            var baseUi = Canvas.GetDefaultCanvasMaterial();
+            if (baseUi != null)
+            {
+                _holoUiMat = new Material(baseUi) { name = "MAT_CanopyHolo_UI" };
+                _holoUiMat.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+                _holoUiMat.renderQueue = 3950;
+            }
+
+            if (_tmpFont != null && _tmpFont.material != null)
+            {
+                _holoTmpMat = new Material(_tmpFont.material) { name = "MAT_CanopyHolo_TMP" };
+                _holoTmpMat.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+                _holoTmpMat.renderQueue = 3955;
+            }
         }
 
         private void BuildSprite()
@@ -377,6 +406,7 @@ namespace SpaceVR
             var img = go.GetComponent<Image>();
             img.sprite = _whiteSprite;
             img.color = col;
+            if (_holoUiMat != null) img.material = _holoUiMat;
             img.raycastTarget = false;
             return img;
         }
@@ -391,6 +421,7 @@ namespace SpaceVR
             rt.sizeDelta = size;
             var t = go.GetComponent<TextMeshProUGUI>();
             if (_tmpFont != null) t.font = _tmpFont;
+            if (_holoTmpMat != null) t.fontSharedMaterial = _holoTmpMat;
             t.fontSize = fontSize;
             t.fontStyle = FontStyles.Bold;
             t.color = col;

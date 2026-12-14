@@ -272,16 +272,26 @@ namespace SpaceVR
             }
 
             int builtMfdCount = 0;
+            bool removedItemsAbsent = true;
             foreach (var c in ship.GetComponentsInChildren<Canvas>(true))
             {
                 if (!c.name.StartsWith("HUD_SCR_")) continue;
                 var mfdRoot = c.transform.Find("MFD_Root");
                 if (c.gameObject.activeInHierarchy && mfdRoot != null && mfdRoot.GetComponentsInChildren<TMP_Text>(true).Length > 0)
                     builtMfdCount++;
+                if (mfdRoot != null && (mfdRoot.Find("AttPanel") != null || mfdRoot.Find("TempBar") != null || mfdRoot.Find("CoolantPanel") != null || mfdRoot.Find("CoolantBar") != null))
+                    removedItemsAbsent = false;
             }
-            Check(builtMfdCount == 4,
-                $"Все 4 MFD-экрана кабины построены и отображаются: {builtMfdCount}/4",
-                $"Часть MFD-экранов кабины пуста или скрыта: {builtMfdCount}/4");
+            Check(builtMfdCount == 4 && removedItemsAbsent,
+                $"Все 4 MFD-экрана построены (без авиагоризонта, темп. ядра и охладителя): {builtMfdCount}/4",
+                $"Ошибка MFD-экранов: built={builtMfdCount}/4, cleaned={removedItemsAbsent}");
+
+            var holoImg = GameObject.Find("HUD_CanopyHolo")?.GetComponentInChildren<UnityEngine.UI.Image>(true);
+            bool holoOverlayOk = holoImg != null && holoImg.material != null
+                && holoImg.material.GetInt("unity_GUIZTestMode") == (int)UnityEngine.Rendering.CompareFunction.Always;
+            Check(holoOverlayOk,
+                "Голограмма курса рендерится поверх объектов (ZTest=Always)",
+                "Голограмма курса не использует ZTest=Always (объекты спереди могут перекрывать)");
 
             var audio = FindAnyObjectByType<EngineAudio>();
             Check(audio != null && audio.LoadedClipCount == 14,
