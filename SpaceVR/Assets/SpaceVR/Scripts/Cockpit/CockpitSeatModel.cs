@@ -14,6 +14,7 @@ namespace SpaceVR
         private const int ChannelCount = 6;
         private Transform _seatPivot;
         private TextMeshPro _label;
+        private Material _labelOverlayMat;
         private MemoryMappedFile _memory;
         private MemoryMappedViewAccessor _accessor;
         private float _nextConnectAttempt;
@@ -77,6 +78,13 @@ namespace SpaceVR
             labelGo.transform.localScale = Vector3.one * 0.35f;
             _label = labelGo.GetComponent<TextMeshPro>();
             _label.font = CockpitHUD.GetTMPFont();
+            if (_label.font != null && _label.font.material != null)
+            {
+                _labelOverlayMat = new Material(_label.font.material) { name = "MAT_SeatHolo_TMP" };
+                _labelOverlayMat.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+                _labelOverlayMat.renderQueue = 3945;
+                _label.fontSharedMaterial = _labelOverlayMat;
+            }
             _label.fontSize = 12f;
             _label.alignment = TextAlignmentOptions.Center;
             _label.color = new Color(0.22f, 0.92f, 1.0f, 0.9f);
@@ -148,7 +156,11 @@ namespace SpaceVR
             _memory = null;
         }
 
-        private void OnDestroy() => CloseReader();
+        private void OnDestroy()
+        {
+            CloseReader();
+            if (_labelOverlayMat != null) Destroy(_labelOverlayMat);
+        }
 
         private static GameObject Cube(Transform parent, string name, Vector3 pos, Vector3 scale,
             Material material, Quaternion rotation = default)
@@ -180,8 +192,9 @@ namespace SpaceVR
             material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
             material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
             material.SetInt("_ZWrite", 0);
+            material.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Always);
             material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            material.renderQueue = 3100;
+            material.renderQueue = 3940;
             return material;
         }
     }

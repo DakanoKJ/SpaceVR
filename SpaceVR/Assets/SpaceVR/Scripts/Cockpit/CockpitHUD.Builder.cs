@@ -160,12 +160,12 @@ namespace SpaceVR
             _mainFaultBanner = AddText(root, "FaultBanner", "", Mathf.RoundToInt(h * 0.045f), danger, TextAnchor.MiddleCenter,
                 new Vector2(0.04f, 0.76f), new Vector2(0.96f, 0.84f), FontStyle.Bold);
 
-            // Левый блок: Скорость + Навигация + Пипы маяков
-            var speedPanel = AddPanel(root, "SpeedPanel", new Vector2(0.02f, 0.28f), new Vector2(0.56f, 0.76f), BgPanel);
+            // Основной блок: Скорость + Навигация + Пипы маяков (на всю ширину, без авиагоризонта)
+            var speedPanel = AddPanel(root, "SpeedPanel", new Vector2(0.02f, 0.28f), new Vector2(0.98f, 0.76f), BgPanel);
             AddBorder(speedPanel, new Color(color.r, color.g, color.b, 0.35f), 2f);
-            AddText(speedPanel, "SpdLbl", "СКОРОСТЬ", Mathf.RoundToInt(h * 0.036f), TextDim, TextAnchor.UpperLeft,
+            AddText(speedPanel, "SpdLbl", "СКОРОСТЬ", Mathf.RoundToInt(h * 0.042f), TextDim, TextAnchor.UpperLeft,
                 new Vector2(0.04f, 0.76f), new Vector2(0.45f, 0.95f), FontStyle.Bold);
-            _mainSpeedLimit = AddText(speedPanel, "SpdLim", "MAX 120", Mathf.RoundToInt(h * 0.032f), TextDim, TextAnchor.UpperRight,
+            _mainSpeedLimit = AddText(speedPanel, "SpdLim", "MAX 120", Mathf.RoundToInt(h * 0.036f), TextDim, TextAnchor.UpperRight,
                 new Vector2(0.45f, 0.76f), new Vector2(0.96f, 0.95f), FontStyle.Bold);
 
             _mainBeaconPips = new Image[5];
@@ -174,53 +174,19 @@ namespace SpaceVR
                 float xMin = 0.68f + i * 0.058f;
                 var pip = AddImg(speedPanel, $"BeaconPip_{i}", TrackDark);
                 var prt = pip.rectTransform;
-                prt.anchorMin = new Vector2(xMin, 0.62f);
+                prt.anchorMin = new Vector2(xMin, 0.60f);
                 prt.anchorMax = new Vector2(xMin + 0.045f, 0.72f);
                 prt.offsetMin = prt.offsetMax = Vector2.zero;
                 _mainBeaconPips[i] = pip;
             }
 
-            _mainSpeedVal = AddText(speedPanel, "SpdVal", "000", Mathf.RoundToInt(h * 0.22f), TextLight, TextAnchor.MiddleLeft,
-                new Vector2(0.04f, 0.28f), new Vector2(0.70f, 0.84f), FontStyle.Bold);
-            AddText(speedPanel, "SpdUnit", "М/С", Mathf.RoundToInt(h * 0.052f), color, TextAnchor.LowerLeft,
-                new Vector2(0.70f, 0.32f), new Vector2(0.96f, 0.54f), FontStyle.Bold);
+            _mainSpeedVal = AddText(speedPanel, "SpdVal", "000", Mathf.RoundToInt(h * 0.24f), TextLight, TextAnchor.MiddleLeft,
+                new Vector2(0.04f, 0.26f), new Vector2(0.58f, 0.84f), FontStyle.Bold);
+            AddText(speedPanel, "SpdUnit", "М/С", Mathf.RoundToInt(h * 0.058f), color, TextAnchor.LowerLeft,
+                new Vector2(0.56f, 0.32f), new Vector2(0.86f, 0.56f), FontStyle.Bold);
 
-            _mainNavText = AddText(speedPanel, "NavText", "СТАНЦИЯ ● 0 м", Mathf.RoundToInt(h * 0.046f), color, TextAnchor.MiddleLeft,
+            _mainNavText = AddText(speedPanel, "NavText", "СТАНЦИЯ ● 0 м", Mathf.RoundToInt(h * 0.052f), color, TextAnchor.MiddleLeft,
                 new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.26f), FontStyle.Bold);
-
-            // Правый блок: Авиагоризонт / Прицел курса
-            var attPanel = AddPanel(root, "AttPanel", new Vector2(0.58f, 0.28f), new Vector2(0.98f, 0.76f), BgPanel);
-            AddBorder(attPanel, new Color(color.r, color.g, color.b, 0.35f), 2f);
-            attPanel.gameObject.AddComponent<RectMask2D>();
-            AddText(attPanel, "AttLbl", "АВИАГОРИЗОНТ", Mathf.RoundToInt(h * 0.032f), TextDim, TextAnchor.UpperCenter,
-                new Vector2(0.05f, 0.82f), new Vector2(0.95f, 0.96f), FontStyle.Bold);
-
-            // Внутренняя рамка ориентира вокруг перекрестия
-            var retBox = AddPanel(attPanel, "ReticleBox", Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0f));
-            retBox.anchorMin = retBox.anchorMax = new Vector2(0.5f, 0.48f);
-            retBox.sizeDelta = new Vector2(78f, 78f);
-            AddBorder(retBox, new Color(color.r, color.g, color.b, 0.30f), 2f);
-
-            // Линия горизонта
-            _mainHorizonLine = AddImg(attPanel, "Horizon", new Color(color.r, color.g, color.b, 0.75f));
-            _mainHorizonRt = _mainHorizonLine.rectTransform;
-            _mainHorizonRt.anchorMin = _mainHorizonRt.anchorMax = new Vector2(0.5f, 0.48f);
-            _mainHorizonRt.sizeDelta = new Vector2(w * 0.34f, 4f);
-
-            // Центральное перекрестие
-            var chH = AddImg(attPanel, "ChH", new Color(1f, 1f, 1f, 0.35f));
-            chH.rectTransform.anchorMin = chH.rectTransform.anchorMax = new Vector2(0.5f, 0.48f);
-            chH.rectTransform.sizeDelta = new Vector2(36f, 2f);
-            var chV = AddImg(attPanel, "ChV", new Color(1f, 1f, 1f, 0.35f));
-            chV.rectTransform.anchorMin = chV.rectTransform.anchorMax = new Vector2(0.5f, 0.48f);
-            chV.rectTransform.sizeDelta = new Vector2(2f, 36f);
-
-            // Маркер цели на авиагоризонте
-            var navDot = AddImg(attPanel, "TargetDot", warn);
-            _mainNavDotImg = navDot;
-            _mainNavDotRt = navDot.rectTransform;
-            _mainNavDotRt.anchorMin = _mainNavDotRt.anchorMax = new Vector2(0.5f, 0.48f);
-            _mainNavDotRt.sizeDelta = new Vector2(18f, 18f);
 
             // Нижний блок: 2 шкалы (Тяга и Стабильность реактора)
             BuildBar(root, "ThrustBar", "ТЯГА", new Vector2(0.02f, 0.145f), new Vector2(0.98f, 0.255f),
@@ -241,18 +207,11 @@ namespace SpaceVR
             _leftHitBanner = AddText(header, "HitBanner", "", Mathf.RoundToInt(h * 0.042f), danger, TextAnchor.MiddleRight,
                 new Vector2(0.45f, 0f), new Vector2(0.96f, 1f), FontStyle.Bold);
 
-            BuildBar(root, "HullBar", "КОРПУС", new Vector2(0.03f, 0.62f), new Vector2(0.97f, 0.81f),
-                Mathf.RoundToInt(h * 0.052f), GoodGreen, out _leftHullFill, out _leftHullVal);
+            BuildBar(root, "HullBar", "КОРПУС", new Vector2(0.03f, 0.46f), new Vector2(0.97f, 0.80f),
+                Mathf.RoundToInt(h * 0.058f), GoodGreen, out _leftHullFill, out _leftHullVal);
 
-            BuildBar(root, "TempBar", "ЯДРО", new Vector2(0.03f, 0.39f), new Vector2(0.97f, 0.58f),
-                Mathf.RoundToInt(h * 0.052f), warn, out _leftTempFill, out _leftTempVal);
-
-            BuildBar(root, "AssistBar", "СТАБ.", new Vector2(0.03f, 0.16f), new Vector2(0.97f, 0.35f),
-                Mathf.RoundToInt(h * 0.052f), color, out _leftAssistFill, out _leftAssistVal);
-
-            var footer = AddPanel(root, "CoolantPanel", new Vector2(0.03f, 0.035f), new Vector2(0.97f, 0.135f), BgPanel);
-            _leftCoolantVal = AddText(footer, "CoolantTxt", "ОХЛАДИТЕЛЬ: ГОТОВ", Mathf.RoundToInt(h * 0.042f), GoodGreen, TextAnchor.MiddleCenter,
-                Vector2.zero, Vector2.one, FontStyle.Bold);
+            BuildBar(root, "AssistBar", "СТАБ.", new Vector2(0.03f, 0.08f), new Vector2(0.97f, 0.40f),
+                Mathf.RoundToInt(h * 0.058f), color, out _leftAssistFill, out _leftAssistVal);
         }
 
         private void BuildRightMFD(Text legacy)
@@ -329,7 +288,7 @@ namespace SpaceVR
             _consoleTimerVal = AddText(timerBox, "TimerVal", "0:00.0", Mathf.RoundToInt(h * 0.088f), color, TextAnchor.MiddleCenter,
                 new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.64f), FontStyle.Bold);
 
-            _consoleBarTitle = BuildBar(root, "CoolantBar", "ОХЛАДИТЕЛЬ", new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.28f),
+            _consoleBarTitle = BuildBar(root, "ProgressBar", "ПРОГРЕСС", new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.28f),
                 Mathf.RoundToInt(h * 0.042f), GoodGreen, out _consoleCoolantFill, out _consoleSubVal);
         }
 
