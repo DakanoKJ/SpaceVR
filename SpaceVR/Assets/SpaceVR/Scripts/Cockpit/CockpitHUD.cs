@@ -27,6 +27,7 @@ namespace SpaceVR
 
         private ShipDamage _dmg;
         private float _next;
+        private bool _mfdsBuilt;
         private static TMP_FontAsset _cachedTmpFont;
         private TMP_FontAsset _tmpFont;
         private Sprite _whiteSprite;
@@ -89,13 +90,7 @@ namespace SpaceVR
 
         private void Start()
         {
-            _tmpFont = GetTMPFont();
-            EnsureSprite();
-
-            if (main != null) BuildMainMFD(main);
-            if (left != null) BuildLeftMFD(left);
-            if (right != null) BuildRightMFD(right);
-            if (console != null) BuildConsoleMFD(console);
+            EnsureMFDsBuilt();
 
             if (ship.GetComponent<HolographicCourseHUD>() == null)
                 ship.gameObject.AddComponent<HolographicCourseHUD>();
@@ -107,6 +102,19 @@ namespace SpaceVR
             // автоматически. Звёздное поле остаётся единственным фоном.
             if (ship.GetComponent<CockpitSeatModel>() == null)
                 ship.gameObject.AddComponent<CockpitSeatModel>();
+        }
+
+        private void EnsureMFDsBuilt()
+        {
+            if (_mfdsBuilt) return;
+            _tmpFont = GetTMPFont();
+            EnsureSprite();
+
+            if (main != null) BuildMainMFD(main);
+            if (left != null) BuildLeftMFD(left);
+            if (right != null) BuildRightMFD(right);
+            if (console != null) BuildConsoleMFD(console);
+            _mfdsBuilt = _mainSpeedVal != null || _leftHullVal != null || _rightDeviceVal != null || _consoleMissionVal != null;
         }
 
         private void EnsureSprite()
@@ -122,6 +130,7 @@ namespace SpaceVR
 
         private void Update()
         {
+            if (!_mfdsBuilt) EnsureMFDsBuilt();
             if (Time.unscaledTime < _next) return;
             _next = Time.unscaledTime + 1f / Mathf.Max(1f, rate);
 
