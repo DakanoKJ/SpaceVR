@@ -11,6 +11,9 @@ namespace SpaceVR
     /// </summary>
     public sealed class CockpitSeatModel : MonoBehaviour
     {
+        [Tooltip("Показывать 3D-голограмму кресла в кабине (отладочный режим)")]
+        public bool showHologram = false;
+
         private const int ChannelCount = 6;
         private Transform _seatPivot;
         private TextMeshPro _label;
@@ -29,7 +32,14 @@ namespace SpaceVR
 
         private void Start()
         {
-            if (transform.Find("PilotSeat_Holo") != null) return;
+            var existing = transform.Find("PilotSeat_Holo");
+            if (!showHologram)
+            {
+                if (existing != null) existing.gameObject.SetActive(false);
+                Connect();
+                return;
+            }
+            if (existing != null) return;
             BuildHologram();
             Connect();
         }
