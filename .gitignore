@@ -51,6 +51,9 @@ Build/
 Builds/
 !ReleaseBuild/
 !SpaceVR/ReleaseBuild/
+*_DoNotShip/
+*_BackUpThisFolder_ButDontShipItWithYourGame/
+SpaceVR_Release*.zip
 AgentScripts/
 AgentScripts.meta
 Screenshots/
