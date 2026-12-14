@@ -77,7 +77,7 @@ namespace SpaceVR
                 // ---------- двигатель: гармоники неровных тактов ----------
                 float f0 = 26f + 42f * _rpm;
                 _ph0 += f0 * dt;
-                if (_ph0 >= 1.0) { _ph0 -= 1.0; _cycleAmp = 1f + Rnd2() * (0.18f + 0.35f * dmg); }   // «хромающий» такт старого мотора
+                if (_ph0 >= 1.0) { _ph0 -= 1.0; _cycleAmp = 1f + Rnd2() * (0.06f + 0.12f * dmg); }   // мягкая неравномерность такта без щелчков
                 float p = (float)(_ph0 * 2.0 * System.Math.PI);
                 float eng = Mathf.Sin(p) + 0.65f * Mathf.Sin(2f * p + 0.3f) + 0.42f * Mathf.Sin(3f * p + 1.1f)
                           + 0.25f * Mathf.Sin(4f * p + 0.5f) + 0.14f * Mathf.Sin(6f * p);
@@ -104,10 +104,9 @@ namespace SpaceVR
                 // Отдельные скрипы при повреждениях и звуки столкновений остаются.
                 float rat = 0f;
 
-                // ---------- форсаж: низкий рёв + треск ----------
+                // ---------- форсаж: низкий рёв (случайный треск отключён, чтобы не было щелчков) ----------
                 float roar = Lp(ref _lpRoar, Rnd2(), K(320f));
-                float crack = _crackle.Tick(Rnd() < 40f * dt ? Rnd2() : 0f) * 0.15f;
-                float boostOut = (roar * 0.9f + crack) * _boost * _on;
+                float boostOut = (roar * 0.9f) * _boost * _on;
 
                 // ---------- пшик маневрового ----------
                 float puff = 0f;
@@ -143,7 +142,7 @@ namespace SpaceVR
                         float f = _creakF * (1f - 0.25f * u);
                         _phCreak += f * dt; _phCreak2 += f * 2.71f * dt;
                         float c = Mathf.Sin((float)(_phCreak * 6.283)) + 0.5f * Mathf.Sin((float)(_phCreak2 * 6.283));
-                        c += (Rnd() < 60f * dt ? Rnd2() : 0f);           // трение — мелкие щелчки
+                        // случайные щелчки трения отключены: звучали как счётчик Гейгера
                         creak = c * env * _creakAmp * creakVol * 0.12f;
                     }
                 }

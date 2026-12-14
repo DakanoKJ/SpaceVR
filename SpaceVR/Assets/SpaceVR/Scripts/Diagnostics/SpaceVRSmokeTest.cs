@@ -271,6 +271,18 @@ namespace SpaceVR
                 yield return null;
             }
 
+            int builtMfdCount = 0;
+            foreach (var c in ship.GetComponentsInChildren<Canvas>(true))
+            {
+                if (!c.name.StartsWith("HUD_SCR_")) continue;
+                var mfdRoot = c.transform.Find("MFD_Root");
+                if (c.gameObject.activeInHierarchy && mfdRoot != null && mfdRoot.GetComponentsInChildren<TMP_Text>(true).Length > 0)
+                    builtMfdCount++;
+            }
+            Check(builtMfdCount == 4,
+                $"Все 4 MFD-экрана кабины построены и отображаются: {builtMfdCount}/4",
+                $"Часть MFD-экранов кабины пуста или скрыта: {builtMfdCount}/4");
+
             var audio = FindAnyObjectByType<EngineAudio>();
             Check(audio != null && audio.LoadedClipCount == 14,
                 $"Загружены все 14 CC0-клипов (13 SFX + 1 BGM): {(audio != null ? audio.LoadedClipCount : 0)}",

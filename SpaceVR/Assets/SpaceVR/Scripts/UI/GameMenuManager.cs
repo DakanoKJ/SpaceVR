@@ -652,7 +652,7 @@ namespace SpaceVR
             if (view == null && ship != null) view = ship.transform;
             if (view == null) return;
 
-            Vector3 menuOffset = new Vector3(0f, 0.12f, MenuDistance);
+            Vector3 menuOffset = new Vector3(0f, -0.05f, MenuDistance);
             _canvasTargetPosition = view.position + view.rotation * menuOffset;
             _canvasTargetRotation = view.rotation;
             if (cam != null)

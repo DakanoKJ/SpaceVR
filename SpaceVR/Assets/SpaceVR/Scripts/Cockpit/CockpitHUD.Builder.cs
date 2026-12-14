@@ -115,7 +115,10 @@ namespace SpaceVR
         private RectTransform PrepareCanvas(Text legacyText, out CanvasGroup cg)
         {
             legacyText.enabled = false;
-            var canvasRt = (RectTransform)legacyText.canvas.transform;
+            var canvas = legacyText.GetComponentInParent<Canvas>(true);
+            var canvasRt = canvas != null
+                ? (RectTransform)canvas.transform
+                : (RectTransform)legacyText.transform.parent;
 
             cg = canvasRt.GetComponent<CanvasGroup>();
             if (cg == null) cg = canvasRt.gameObject.AddComponent<CanvasGroup>();
