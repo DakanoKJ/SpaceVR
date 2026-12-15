@@ -31,6 +31,7 @@ namespace SpaceVR
         private struct AsteroidItem
         {
             public Transform t;
+            public Rigidbody rb;
             public Vector3 spinAxis;
             public float spinSpeed;
         }
@@ -52,9 +53,10 @@ namespace SpaceVR
                 {
                     var go = Instantiate(e.prefab, RandomPosition(false), Random.rotation, transform);
                     go.transform.localScale *= Random.Range(e.scaleRange.x, e.scaleRange.y);
-                    if (go.GetComponent<Rigidbody>() == null)
+                    var rb = go.GetComponent<Rigidbody>();
+                    if (rb == null)
                     {
-                        var rb = go.AddComponent<Rigidbody>();
+                        rb = go.AddComponent<Rigidbody>();
                         rb.isKinematic = true;   // движущимся коллайдерам нужен кинематический Rigidbody
                     }
 
@@ -76,6 +78,7 @@ namespace SpaceVR
                     _items.Add(new AsteroidItem
                     {
                         t = go.transform,
+                        rb = rb,
                         spinAxis = Random.onUnitSphere,
                         spinSpeed = Random.Range(0.2f, 1f) * 8f / Mathf.Sqrt(size)
                     });
@@ -84,35 +87,53 @@ namespace SpaceVR
             Random.state = state;
         }
 
-        private void Update()
+        private void FixedUpdate()
         {
             int count = _items.Count;
-            if (count == 0) return;
+            if (count == 0 || player == null) return;
 
             Vector3 pPos = player.position;
-            float r2 = recycleRadius * recycleRadius;
             float spinR2 = spinDistance * spinDistance;
-            float dt = Time.deltaTime;
+            float dt = Time.fixedDeltaTime;
 
-            // 1. Вращаем только ближние астероиды (не нагружаем PhysX на дальних в 1.5 км)
+            // Вращаем ближние кинематические астероиды в FixedUpdate через MoveRotation, чтобы коллайдеры PhysX всегда совпадали с геометрией
             for (int i = 0; i < count; i++)
             {
                 var item = _items[i];
                 if ((item.t.position - pPos).sqrMagnitude < spinR2)
                 {
-                    item.t.Rotate(item.spinAxis, item.spinSpeed * dt, Space.World);
+                    if (item.rb != null)
+                        item.rb.MoveRotation(Quaternion.AngleAxis(item.spinSpeed * dt, item.spinAxis) * item.rb.rotation);
+                    else
+                        item.t.Rotate(item.spinAxis, item.spinSpeed * dt, Space.World);
                 }
             }
+        }
 
-            // 2. Постепенная перестановка улетевших астероидов вперёд по курсу
+        private void Update()
+        {
+            int count = _items.Count;
+            if (count == 0 || player == null) return;
+
+            Vector3 pPos = player.position;
+            float r2 = recycleRadius * recycleRadius;
+
+            // Постепенная перестановка улетевших астероидов вперёд по курсу
             for (int k = 0; k < checksPerFrame; k++)
             {
                 _cursor = (_cursor + 1) % count;
-                var t = _items[_cursor].t;
+                var item = _items[_cursor];
+                var t = item.t;
                 if ((t.position - pPos).sqrMagnitude > r2)
                 {
-                    t.position = RandomPosition(true);
-                    t.rotation = Random.rotation;
+                    Vector3 np = RandomPosition(true);
+                    Quaternion nr = Random.rotation;
+                    t.SetPositionAndRotation(np, nr);
+                    if (item.rb != null)
+                    {
+                        item.rb.position = np;
+                        item.rb.rotation = nr;
+                    }
                 }
             }
         }

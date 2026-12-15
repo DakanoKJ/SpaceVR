@@ -92,6 +92,7 @@ namespace SpaceVR
             transform.SetPositionAndRotation(_rb.position, _rb.rotation);
             _rb.linearVelocity = Vector3.zero;
             _rb.angularVelocity = Vector3.zero;
+            _ship.ResetMotionState();
             _ship.enabled = true;
             OnRespawned?.Invoke();
         }

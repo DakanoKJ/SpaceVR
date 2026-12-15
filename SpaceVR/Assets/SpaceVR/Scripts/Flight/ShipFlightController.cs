@@ -69,6 +69,7 @@ namespace SpaceVR
         private Rigidbody _rb;
         private Vector3 _fwd = Vector3.forward, _up = Vector3.up, _right = Vector3.right; // в локальных осях
         private Vector3 _prevVel;
+        private float _lastCollisionTime = -10f;
         private bool _external;
         private float _extTime;
         private Vector3 _startPos;
@@ -83,7 +84,7 @@ namespace SpaceVR
             _rb.linearDamping = 0f;
             _rb.angularDamping = 0.5f;
             _rb.interpolation = RigidbodyInterpolation.Interpolate;
-            _rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;   // на скорости 100+ м/с не проскакивать сквозь астероиды
+            _rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;   // sweep-CCD на скорости 120–180 м/с против пролёта сквозь астероиды
 
             // Корень модели после импорта может быть повёрнут (Blender → Unity), поэтому оси берём
             // не из transform.up/forward, а из мира: «вверх» — вертикаль сцены, «вперёд» — от глаз к рулю.
@@ -114,6 +115,16 @@ namespace SpaceVR
             if (_onShift != null) FloatingOrigin.Shifted -= _onShift;
         }
 
+        /// <summary>Сбрасывает накопленную скорость/ускорения, чтобы при респауне не было ложного пика ускорения на платформе.</summary>
+        public void ResetMotionState()
+        {
+            _prevVel = Vector3.zero;
+            LocalAcceleration = Vector3.zero;
+            LocalAngularVelocity = Vector3.zero;
+            Pitch = Yaw = Roll = Throttle = Brake = Strafe = 0f;
+            Boost = false;
+        }
+
         /// <summary>Полный сброс корабля в исходную точку старта с нулевой скоростью.</summary>
         public void ResetToSpawn()
         {
@@ -129,6 +140,7 @@ namespace SpaceVR
                 _rb.position = pos;
                 _rb.rotation = _startRot;
             }
+            ResetMotionState();
         }
 
         /// <summary>Выровнять корабль: горизонт как при старте, курс сохраняется, вращение гасится.</summary>
@@ -144,8 +156,11 @@ namespace SpaceVR
 
         private void OnCollisionEnter(Collision c)
         {
-            float dv = c.impulse.magnitude / Mathf.Max(1f, _rb.mass);
-            if (dv < 0.3f) return;
+            float impulseDv = c.impulse.magnitude / Mathf.Max(1f, _rb.mass);
+            float relDv = c.relativeVelocity.magnitude * 0.75f;
+            float dv = Mathf.Max(impulseDv, relDv);
+            if (dv < 0.8f || Time.time - _lastCollisionTime < 0.12f) return;
+            _lastCollisionTime = Time.time;
             var dirW = c.contactCount > 0 ? (c.GetContact(0).point - _rb.worldCenterOfMass).normalized : -_rb.linearVelocity.normalized;
             var l = transform.InverseTransformDirection(dirW);
             Collided?.Invoke(dv, new Vector3(Vector3.Dot(l, _right), Vector3.Dot(l, _up), Vector3.Dot(l, _fwd)));
