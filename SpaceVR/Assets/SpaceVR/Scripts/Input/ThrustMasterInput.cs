@@ -74,17 +74,37 @@ namespace SpaceVR
 
         private float _prevThrottle = -1f;
         private bool _wasMozaConnected;
+        private float _nextRedetectTime;
 
         private InputDevice _targetDevice;
+        private AxisControl _xControl;
+        private AxisControl _yControl;
         private AxisControl _twistControl;
         private AxisControl _sliderControl;
         private ButtonControl _triggerControl;
         private ButtonControl _button2Control;
         private ButtonControl _button3Control;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void ConfigureVRBackgroundInput()
+        {
+            EnsureBackgroundInputEnabled();
+        }
+
+        public static void EnsureBackgroundInputEnabled()
+        {
+            Application.runInBackground = true;
+            if (InputSystem.settings != null &&
+                InputSystem.settings.backgroundBehavior != InputSettings.BackgroundBehavior.IgnoreFocus)
+            {
+                InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            }
+        }
+
         private void Awake()
         {
             Instance = this;
+            EnsureBackgroundInputEnabled();
             if (ship == null) ship = GetComponentInParent<ShipFlightController>();
             if (ship == null) ship = FindAnyObjectByType<ShipFlightController>();
             DetectDevice();
@@ -99,7 +119,20 @@ namespace SpaceVR
 
         private void OnDeviceChange(InputDevice device, InputDeviceChange change)
         {
-            if (change == InputDeviceChange.Added || change == InputDeviceChange.Reconnected || change == InputDeviceChange.Removed)
+            if (device != null && device == _targetDevice && change == InputDeviceChange.Disabled)
+            {
+                EnsureBackgroundInputEnabled();
+                InputSystem.EnableDevice(device);
+                return;
+            }
+
+            if (change == InputDeviceChange.Added ||
+                change == InputDeviceChange.Reconnected ||
+                change == InputDeviceChange.Removed ||
+                change == InputDeviceChange.Enabled ||
+                change == InputDeviceChange.Disabled ||
+                change == InputDeviceChange.ConfigurationChanged ||
+                change == InputDeviceChange.UsageChanged)
             {
                 DetectDevice();
             }
@@ -107,43 +140,49 @@ namespace SpaceVR
 
         public void DetectDevice()
         {
+            EnsureBackgroundInputEnabled();
+
             _targetDevice = null;
+            _xControl = null;
+            _yControl = null;
             _twistControl = null;
             _sliderControl = null;
             _triggerControl = null;
             _button2Control = null;
             _button3Control = null;
 
-            // 1. Ищем устройство Thrustmaster среди подключенных
+            // 1. Ищем устройство Thrustmaster среди подключённых (предпочитая Joystick / интерфейс с осями X+Y)
+            InputDevice bestTmJoystick = null;
+            InputDevice bestTmAxes = null;
+            InputDevice bestTmAny = null;
             foreach (var dev in InputSystem.devices)
             {
-                string desc = dev.description.product ?? dev.name;
-                if (!string.IsNullOrEmpty(desc))
+                if (IsExcludedNonFlightDevice(dev)) continue;
+                if (!IsThrustmasterDevice(dev)) continue;
+
+                if (dev is Joystick)
                 {
-                    if (desc.IndexOf("Thrustmaster", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        desc.IndexOf("T.16000", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        desc.IndexOf("T.Flight", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        desc.IndexOf("TWCS", System.StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        _targetDevice = dev;
-                        DeviceName = desc;
-                        break;
-                    }
+                    bestTmJoystick = dev;
+                    break;
                 }
+                if (bestTmAxes == null && HasStickAxes(dev))
+                    bestTmAxes = dev;
+                if (bestTmAny == null)
+                    bestTmAny = dev;
             }
 
-            // 2. Если устройство с именем Thrustmaster не найдено, проверяем другие джойстики,
-            // исключая VR-контроллеры, рули/педали MOZA и прочую гоночную периферию
-            if (_targetDevice == null && !MOZA.MozaWheelInput.IsConnected)
+            _targetDevice = bestTmJoystick ?? bestTmAxes ?? bestTmAny;
+
+            // 2. Если фирменный Thrustmaster не найден, ищем любой другой лётный джойстик
+            // (VR-контроллеры, HMD и гоночная периферия MOZA уже отфильтрованы в IsExcludedNonFlightDevice)
+            if (_targetDevice == null)
             {
                 foreach (var dev in InputSystem.devices)
                 {
-                    if (IsMozaOrNonStickDevice(dev)) continue;
-                    string dname = dev.name ?? "";
-                    if (dev is Joystick && !(dname.Contains("XR") || dname.Contains("Oculus") || dname.Contains("OpenXR") || dname.Contains("Hand") || dname.Contains("Touch") || dname.Contains("Controller")))
+                    if (IsExcludedNonFlightDevice(dev)) continue;
+                    if (dev is Joystick)
                     {
                         _targetDevice = dev;
-                        DeviceName = dev.description.product ?? dev.name;
                         break;
                     }
                 }
@@ -151,7 +190,19 @@ namespace SpaceVR
 
             if (_targetDevice != null)
             {
+                if (!_targetDevice.enabled)
+                    InputSystem.EnableDevice(_targetDevice);
+
+                DeviceName = FirstNonEmpty(
+                    _targetDevice.description.product,
+                    _targetDevice.displayName,
+                    _targetDevice.name);
                 IsConnected = true;
+
+                // Кэшируем оси X/Y (актуально для Generic HID)
+                _xControl = FindControl<AxisControl>(_targetDevice, "x", "stick/x");
+                _yControl = FindControl<AxisControl>(_targetDevice, "y", "stick/y");
+
                 // Ищем ось вращения (Twist / Rudder / Z)
                 _twistControl = FindControl<AxisControl>(_targetDevice, "twist", "rudder", "rz", "z", "rotation/z");
 
@@ -168,7 +219,83 @@ namespace SpaceVR
             else
             {
                 IsConnected = false;
+                DeviceName = "Не обнаружен";
             }
+        }
+
+        private static string FirstNonEmpty(params string[] values)
+        {
+            foreach (var v in values)
+            {
+                if (!string.IsNullOrEmpty(v)) return v;
+            }
+            return "Не обнаружен";
+        }
+
+        private static bool IsExcludedNonFlightDevice(InputDevice dev)
+        {
+            if (dev == null) return true;
+            if (dev is TrackedDevice || dev is Keyboard || dev is Mouse || dev is Pointer ||
+                dev is Pen || dev is Touchscreen || dev is Sensor)
+                return true;
+            if (IsMozaOrNonStickDevice(dev)) return true;
+
+            string[] fields =
+            {
+                dev.name,
+                dev.displayName,
+                dev.description.product,
+                dev.description.manufacturer
+            };
+            string[] xrTokens =
+            {
+                "XR", "OpenXR", "Oculus", "Meta", "Pico", "Vive",
+                "Valve", "Index", "WMR", "HMD", "Hand", "Touch"
+            };
+            foreach (var field in fields)
+            {
+                if (string.IsNullOrEmpty(field)) continue;
+                foreach (var token in xrTokens)
+                {
+                    if (field.IndexOf(token, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool IsThrustmasterDevice(InputDevice dev)
+        {
+            if (dev == null) return false;
+            string[] fields =
+            {
+                dev.name,
+                dev.displayName,
+                dev.description.product,
+                dev.description.manufacturer
+            };
+            string[] tmTokens =
+            {
+                "Thrustmaster", "Guillemot", "T.16000", "T.Flight",
+                "T-Flight", "TWCS", "HOTAS", "TCA"
+            };
+            foreach (var field in fields)
+            {
+                if (string.IsNullOrEmpty(field)) continue;
+                foreach (var token in tmTokens)
+                {
+                    if (field.IndexOf(token, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool HasStickAxes(InputDevice dev)
+        {
+            if (dev is Joystick) return true;
+            return FindControl<AxisControl>(dev, "x", "stick/x") != null &&
+                   FindControl<AxisControl>(dev, "y", "stick/y") != null;
         }
 
         private static bool IsMozaOrNonStickDevice(InputDevice dev)
@@ -231,6 +358,24 @@ namespace SpaceVR
                 DetectDevice();
             }
 
+            if (_targetDevice != null)
+            {
+                if (!_targetDevice.added)
+                {
+                    DetectDevice();
+                }
+                else if (!_targetDevice.enabled)
+                {
+                    EnsureBackgroundInputEnabled();
+                    InputSystem.EnableDevice(_targetDevice);
+                }
+            }
+            else if (!simulate && Time.unscaledTime >= _nextRedetectTime)
+            {
+                _nextRedetectTime = Time.unscaledTime + 1.0f;
+                DetectDevice();
+            }
+
             Active = simulate || IsConnected;
             if (!Active)
             {
@@ -267,10 +412,8 @@ namespace SpaceVR
                 else
                 {
                     // Generic HID
-                    var xCtrl = FindControl<AxisControl>(_targetDevice, "x");
-                    var yCtrl = FindControl<AxisControl>(_targetDevice, "y");
-                    if (xCtrl != null) rawRoll = xCtrl.ReadValue();
-                    if (yCtrl != null) rawPitch = yCtrl.ReadValue();
+                    if (_xControl != null) rawRoll = _xControl.ReadValue();
+                    if (_yControl != null) rawPitch = _yControl.ReadValue();
                     if (_triggerControl != null) rawBoost = _triggerControl.isPressed;
                 }
 

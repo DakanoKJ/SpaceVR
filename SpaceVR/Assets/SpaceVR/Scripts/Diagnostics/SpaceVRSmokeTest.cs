@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
@@ -194,6 +195,11 @@ namespace SpaceVR
             var inputMgrTest = FindAnyObjectByType<InputManager>();
             var mozaTest = FindAnyObjectByType<MozaShipInput>();
             var tmTest = FindAnyObjectByType<ThrustMasterInput>();
+            Check(InputSystem.settings != null &&
+                  InputSystem.settings.backgroundBehavior == InputSettings.BackgroundBehavior.IgnoreFocus &&
+                  Application.runInBackground,
+                "VR фоновый ввод InputSystem включён (IgnoreFocus + runInBackground)",
+                $"InputSystem может отключать Thrustmaster в VR без фокуса окна: bg={InputSystem.settings?.backgroundBehavior}, runInBg={Application.runInBackground}");
             if (inputMgrTest != null && mozaTest != null && tmTest != null && motionCue != null)
             {
                 bool prevMozaSim = mozaTest.simulate;
