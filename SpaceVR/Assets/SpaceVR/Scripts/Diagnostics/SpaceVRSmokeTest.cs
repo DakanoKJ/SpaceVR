@@ -231,6 +231,30 @@ namespace SpaceVR
                     $"2DOF/4DOF платформа наклоняется и пишет в 2DOFMemoryDataGrabber: maxPitch={maxCuePitch:F1}°, maxRoll={maxCueRoll:F1}°, shm={memMag:F1}°",
                     $"2DOF/4DOF платформа не наклоняется: maxPitch={maxCuePitch:F1}°, maxRoll={maxCueRoll:F1}°, shm={memMag:F1}°");
 
+                // Проверка раскачки/тряски платформы при активном форсаже
+                bool prevTmBoost = tmTest.simBoost;
+                tmTest.simPitch = 0f;
+                tmTest.simRoll = 0f;
+                tmTest.simThrottle = 1f;
+                tmTest.simBoost = true;
+                float minBP = float.MaxValue, maxBP = float.MinValue;
+                float minBR = float.MaxValue, maxBR = float.MinValue;
+                float boostEnd = Time.time + 0.75f;
+                while (Time.time < boostEnd)
+                {
+                    yield return null;
+                    minBP = Mathf.Min(minBP, motionCue.Pitch);
+                    maxBP = Mathf.Max(maxBP, motionCue.Pitch);
+                    minBR = Mathf.Min(minBR, motionCue.Roll);
+                    maxBR = Mathf.Max(maxBR, motionCue.Roll);
+                }
+                float boostPitchSpan = maxBP - minBP;
+                float boostRollSpan = maxBR - minBR;
+                Check(boostPitchSpan > 5f && boostRollSpan > 5f,
+                    $"2DOF/4DOF тряска форсажа активна: размах Pitch={boostPitchSpan:F1}°, Roll={boostRollSpan:F1}°",
+                    $"2DOF/4DOF тряска форсажа слишком слабая: размах Pitch={boostPitchSpan:F1}°, Roll={boostRollSpan:F1}°");
+                tmTest.simBoost = prevTmBoost;
+
                 mozaTest.simulate = prevMozaSim;
                 mozaTest.simSteering = prevMozaSteer;
                 mozaTest.simThrottle = prevMozaThr;
