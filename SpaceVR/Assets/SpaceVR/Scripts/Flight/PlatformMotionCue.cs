@@ -37,7 +37,7 @@ namespace SpaceVR
         [Tooltip("Сглаживание ускорений, с")] public float accelSmoothing = 0.25f;
         [Tooltip("Предельная скорость наклона кресла, град/с")] public float maxTiltSpeed = 55f;
         [Tooltip("Вибрация кресла от тряски корпуса, ударов, торможения и форсажа, град")] public float vibration = 1.2f;
-        [Tooltip("Амплитуда тряски платформы в форсаже, град")] public float boostShake = 2.6f;
+        [Tooltip("Амплитуда тряски платформы в форсаже, град")] public float boostShake = 4.2f;
         [Tooltip("Покачивание от турбулентности на высокой скорости и в полёте, град")] public float turbulence = 0.85f;
 
         [Header("Направления (проверить на стенде)")]
@@ -69,18 +69,28 @@ namespace SpaceVR
         private bool _prevBoost;
         private bool _prevHardBrake;
         private float _nextBrakeCueTime;
+        private ShipDamage _damage;
         private MotionTelemetrySender _sender;
         private float _nextSenderRetry;
 
         private void Awake()
         {
             Instance = this;
+            BindShip();
+        }
+
+        private void BindShip()
+        {
             if (ship == null) ship = FindAnyObjectByType<ShipFlightController>();
+            if (ship != null && _damage == null)
+                _damage = ship.GetComponent<ShipDamage>();
         }
 
         private void OnEnable()
         {
+            BindShip();
             if (ship != null) ship.Collided += OnCollided;
+            if (_damage != null) _damage.OnRespawned += ResetMotionState;
             if (send4DOF)
             {
                 StartSender();
@@ -90,12 +100,33 @@ namespace SpaceVR
         private void OnDisable()
         {
             if (ship != null) ship.Collided -= OnCollided;
+            if (_damage != null) _damage.OnRespawned -= ResetMotionState;
             Send(0f, 0f);
             _sender?.Dispose(); _sender = null;
             if (Instance == this) Instance = null;
         }
 
         public void ToggleEmergencyStop() => emergencyStop = !emergencyStop;
+
+        /// <summary>Полный сброс фильтров, импульсов и углов платформы при респауне или перезапуске миссии.</summary>
+        public void ResetMotionState()
+        {
+            _accLp = Vector3.zero;
+            _rateLp = Vector3.zero;
+            _kickPitch = 0f;
+            _kickRoll = 0f;
+            _impactShake = 0f;
+            _basePitch = 0f;
+            _baseRoll = 0f;
+            Pitch = 0f;
+            Roll = 0f;
+            VibrationLevel = 0f;
+            TurbulenceLevel = 0f;
+            _boostActive = false;
+            _prevBoost = false;
+            _prevHardBrake = false;
+            Send(0f, 0f);
+        }
 
         public void AddImpulse(float pitchDeg, float rollDeg)
         {
@@ -117,8 +148,9 @@ namespace SpaceVR
             if (kb != null && kb[emergencyKey].wasPressedThisFrame) ToggleEmergencyStop();
             if (ship == null)
             {
-                ship = FindAnyObjectByType<ShipFlightController>();
+                BindShip();
                 if (ship != null) ship.Collided += OnCollided;
+                if (_damage != null) _damage.OnRespawned += ResetMotionState;
             }
             if (ship == null) return;
             float dt = Mathf.Max(Time.deltaTime, 1e-4f);
@@ -133,14 +165,19 @@ namespace SpaceVR
                 _nextSenderRetry = Time.unscaledTime + 1f;
             }
 
-            // В меню, чёрном интро-пространстве и на экране итогов плавно возвращаем капсулу в горизонт
-            if (GameMenuManager.IsMenuBlockingFlight)
+            // В меню, чёрном интро, на экране итогов и после гибели корабля плавно возвращаем капсулу в горизонт
+            bool shipDead = _damage != null && _damage.Destroyed;
+            if (GameMenuManager.IsMenuBlockingFlight || shipDead)
             {
                 float menuStep = maxTiltSpeed * Mathf.Max(Time.unscaledDeltaTime, 1e-4f);
                 _basePitch = Mathf.MoveTowards(_basePitch, 0f, menuStep);
                 _baseRoll = Mathf.MoveTowards(_baseRoll, 0f, menuStep);
                 Pitch = _basePitch;
                 Roll = _baseRoll;
+                _accLp = Vector3.zero;
+                _rateLp = Vector3.zero;
+                _kickPitch = 0f;
+                _kickRoll = 0f;
                 VibrationLevel = 0f;
                 TurbulenceLevel = 0f;
                 _impactShake = 0f;
@@ -210,12 +247,12 @@ namespace SpaceVR
             }
             VibrationLevel = Mathf.Clamp(vibAmp, 0f, 1.4f);
 
-            // Частоты 2.8..4.5 Гц, которые физически отрабатывают приводы 2DOF/4DOF без сглаживания MoveTowards
+            // Физически ощутимые для 2DOF/4DOF приводов частоты (1.6..2.6 Гц), которые не гасит фильтр X-DOF
             float t = Time.time;
-            float waveP = Mathf.Sin(t * 18f) * 0.7f + Mathf.Sin(t * 29f) * 0.3f;
-            float waveR = Mathf.Cos(t * 21f + 0.9f) * 0.75f + Mathf.Sin(t * 31f) * 0.25f;
+            float waveP = Mathf.Sin(t * 10.0f) * 0.65f + Mathf.Sin(t * 15.5f) * 0.35f;
+            float waveR = Mathf.Cos(t * 11.5f + 0.8f) * 0.70f + Mathf.Sin(t * 16.5f) * 0.30f;
             float vibPitch = waveP * (VibrationLevel * vibration + (boostActive ? boostShake : 0f));
-            float vibRoll = waveR * (VibrationLevel * vibration * 0.85f + (boostActive ? boostShake * 0.8f : 0f));
+            float vibRoll = waveR * (VibrationLevel * vibration * 0.85f + (boostActive ? boostShake * 0.9f : 0f));
 
             // Покачивания от турбулентности на высокой скорости и форсаже
             float speedFactor = Mathf.Clamp01((ship.Speed - 35f) / 110f);
@@ -231,14 +268,17 @@ namespace SpaceVR
 
             pitch *= intensity; roll *= intensity;
             if (emergencyStop) { pitch = 0f; roll = 0f; vibPitch = 0f; vibRoll = 0f; }
-            pitch = Mathf.Clamp(pitch, pitchMin, pitchMax);
-            roll = Mathf.Clamp(roll, -rollLimit, rollLimit);
+
+            // Оставляем запас хода до пределов кресла во время тряски, чтобы форсаж не упирался в потолок +21° и не срезал колебания
+            float shakeReserve = boostActive ? 4.0f : (VibrationLevel > 0.2f ? 2.0f : 0f);
+            pitch = Mathf.Clamp(pitch, pitchMin + shakeReserve, pitchMax - shakeReserve);
+            roll = Mathf.Clamp(roll, -(rollLimit - shakeReserve), rollLimit - shakeReserve);
 
             float step = maxTiltSpeed * dt;
             _basePitch = Mathf.MoveTowards(_basePitch, pitch, step);
             _baseRoll = Mathf.MoveTowards(_baseRoll, roll, step);
 
-            // Накладываем вибрацию поверх плавного базового угла, чтобы тряска форсажа не гасилась ограничителем скорости
+            // Накладываем вибрацию поверх базового угла
             Pitch = Mathf.Clamp(_basePitch + vibPitch * intensity, pitchMin, pitchMax);
             Roll = Mathf.Clamp(_baseRoll + vibRoll * intensity, -rollLimit, rollLimit);
 
@@ -265,10 +305,10 @@ namespace SpaceVR
             // Рыскание — скорость поворота, град/с; ускорения — в осях корабля, м/с²
             var rate = ship != null ? ship.LocalAngularVelocity : Vector3.zero;
             float t = Time.time;
-            float boostRumble = _boostActive && !emergencyStop ? 4.5f * intensity : 0f;
-            float vibHeave = Mathf.Sin(t * 24f) * (VibrationLevel * 2.5f + boostRumble);
-            float vibSurge = Mathf.Cos(t * 19f) * boostRumble * 0.7f;
-            float vibSway = Mathf.Sin(t * 22f + 0.7f) * boostRumble * 0.6f;
+            float boostRumble = _boostActive && !emergencyStop ? 6.0f * intensity : 0f;
+            float vibHeave = Mathf.Sin(t * 13.5f) * (VibrationLevel * 2.5f + boostRumble);
+            float vibSurge = Mathf.Cos(t * 10.5f) * boostRumble * 0.75f;
+            float vibSway = Mathf.Sin(t * 12.0f + 0.7f) * boostRumble * 0.70f;
             _sender.Data.Set(outPitch, outRoll, rate.y,
                 Mathf.Clamp(_accLp.z + _kickPitch * 1.2f + vibSurge, -20f, 20f),
                 Mathf.Clamp(_accLp.x + _kickRoll * 1.2f + vibSway, -20f, 20f),
