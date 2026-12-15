@@ -124,14 +124,15 @@ namespace SpaceVR
                     HapticFeedbackManager.CurrentMotors[i] = Mathf.Max(0f, HapticFeedbackManager.CurrentMotors[i] - decay);
             }
 
-            // Ивент 2: Включение форсажа
+            // Ивент 2: Включение и непрерывная вибрация форсажа на жилете
             if (_ship != null)
             {
-                bool boostNow = _ship.Boost && _ship.EffectiveThrottle > 0.05f && _ship.enabled;
-                if (boostNow && !_prevBoost && Time.unscaledTime >= _nextBoostTime)
+                bool boostNow = _ship.Boost && _ship.EffectiveThrottle > 0.05f && _ship.enabled && !GameMenuManager.IsMenuBlockingFlight;
+                if (boostNow && Time.unscaledTime >= _nextBoostTime)
                 {
-                    _nextBoostTime = Time.unscaledTime + 0.6f;
-                    HapticFeedbackManager.PlayBoostIgnition(1f);
+                    float power = !_prevBoost ? 1f : 0.65f;
+                    _nextBoostTime = Time.unscaledTime + 0.55f;
+                    HapticFeedbackManager.PlayBoostIgnition(power);
                 }
                 _prevBoost = boostNow;
             }

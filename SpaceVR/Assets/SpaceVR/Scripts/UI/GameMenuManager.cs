@@ -441,7 +441,6 @@ namespace SpaceVR
             _debriefStats.text =
                 beaconRow +
                 $"ВРЕМЯ ДОСТАВКИ     <b>{m:00}:{s:00.0}</b>\n" +
-                $"СТАБИЛЬНОСТЬ ЯДРА  <b>{stability:0}%</b>\n" +
                 $"ПРОЧНОСТЬ КОРПУСА  <b>{hull:0}%</b>\n" +
                 $"МАКС. СКОРОСТЬ     <b>{maxSpeed:0} м/с</b>";
 
