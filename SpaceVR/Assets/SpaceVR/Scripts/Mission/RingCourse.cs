@@ -60,6 +60,8 @@ namespace SpaceVR
 
         private void OnDisable()
         {
+            Running = false;
+            Finished = false;
             foreach (var r in _rings) if (r.t != null) r.t.gameObject.SetActive(false);
         }
 

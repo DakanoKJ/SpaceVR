@@ -285,7 +285,7 @@ namespace SpaceVR
                 _mainReactorFill.fillAmount = 1f;
                 _mainReactorPct.text = "100%";
                 var rc = RingCourse.Instance;
-                if (rc != null && rc.NextRing != null)
+                if (rc != null && rc.isActiveAndEnabled && rc.NextRing != null)
                 {
                     var d = rc.NextRing.position - ship.transform.position;
                     float x = Vector3.Dot(d, ship.RightWorld), y = Vector3.Dot(d, ship.UpWorld), z = Vector3.Dot(d, ship.ForwardWorld);
@@ -384,7 +384,7 @@ namespace SpaceVR
             }
 
             var rc = RingCourse.Instance;
-            if (rc != null)
+            if (rc != null && rc.isActiveAndEnabled)
             {
                 if (_consoleBarTitle != null) _consoleBarTitle.text = "ПРОГРЕСС";
                 _consoleHeader.text = "COURSE // RINGS";

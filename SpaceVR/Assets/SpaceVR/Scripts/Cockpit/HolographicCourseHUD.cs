@@ -246,7 +246,7 @@ namespace SpaceVR
                         : rdm.CurrentObjectiveShortLabel;
                 }
             }
-            else if (RingCourse.Instance != null && RingCourse.Instance.NextRing != null)
+            else if (RingCourse.Instance != null && RingCourse.Instance.isActiveAndEnabled && RingCourse.Instance.NextRing != null)
             {
                 target = RingCourse.Instance.NextRing;
                 if (updateText) prefix = $"КОЛЬЦО {RingCourse.Instance.Passed + 1}";

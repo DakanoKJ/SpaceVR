@@ -140,15 +140,6 @@ namespace SpaceVR
             Quaternion originRot = shipRot * Quaternion.AngleAxis(-_headYawOffset, Vector3.up);
             Vector3 originPos = eyePoint.position - originRot * _headPosOffset;
 
-            // Лёгкая комфортная VR-микротряска кабины во время работы форсажа
-            if (ship.Boost && ship.EffectiveThrottle > 0.1f && !GameMenuManager.IsMenuBlockingFlight)
-            {
-                float t = Time.time;
-                float rx = (Mathf.PerlinNoise(t * 26f, 0.13f) - 0.5f) * 2f;
-                float ry = (Mathf.PerlinNoise(0.71f, t * 29f) - 0.5f) * 2f;
-                originPos += (ship.RightWorld * rx + ship.UpWorld * ry) * 0.004f;
-            }
-
             transform.SetPositionAndRotation(originPos, originRot);
             transform.localScale = Vector3.one;
         }

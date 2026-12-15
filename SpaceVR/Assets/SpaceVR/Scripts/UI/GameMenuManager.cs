@@ -144,6 +144,9 @@ namespace SpaceVR
             }
         }
 
+        private enum ActiveGameMode { ReactorDelivery, RingCourse }
+        private ActiveGameMode _activeMode = ActiveGameMode.ReactorDelivery;
+
         private readonly List<MenuButtonEntry> _allButtons = new List<MenuButtonEntry>();
         private readonly List<MenuButtonEntry> _navEntries = new List<MenuButtonEntry>();
         private int _navIndex = -1;
@@ -154,6 +157,7 @@ namespace SpaceVR
         private float _nextNavTime;
         private float _nextHeaderRefresh;
         private float _debriefReturnAt = -1f;
+        private float _menuInputUnlockAt = -1f;
         private bool _prevSubmit;
         private bool _prevCancel;
 
@@ -257,6 +261,17 @@ namespace SpaceVR
             bool cancelPressed = cancelHeld && !_prevCancel;
             _prevCancel = cancelHeld;
 
+            if (CurrentState != MenuState.Hidden && Time.unscaledTime < _menuInputUnlockAt)
+            {
+                bool lockSubmit = kb != null && (kb.enterKey.isPressed || kb.numpadEnterKey.isPressed || kb.spaceKey.isPressed);
+                lockSubmit |= gp != null && gp.buttonSouth.isPressed;
+                lockSubmit |= _moza != null && _moza.IsPressed("BTN_South");
+                lockSubmit |= _thrustmaster != null && _thrustmaster.Boost;
+                _prevSubmit = lockSubmit;
+                _lastNavDirection = 0;
+                return;
+            }
+
             if (cancelPressed)
             {
                 HandleCancel();
@@ -352,6 +367,12 @@ namespace SpaceVR
             if (_canvasGo == null) BuildMenuUI();
             PositionCanvasInFrontOfPilot();
 
+            bool fromDebrief = CurrentState == MenuState.MissionDebriefing;
+            if (fromDebrief)
+            {
+                _lastMainMenuIndex = _activeMode == ActiveGameMode.RingCourse ? 1 : 0;
+                _menuInputUnlockAt = Time.unscaledTime + 0.65f;
+            }
             _debriefReturnAt = -1f;
             CurrentState = MenuState.MainMenu;
             SetCanvasActive(true);
@@ -447,6 +468,7 @@ namespace SpaceVR
             Cursor.visible = true;
             Cursor.lockState = CursorLockMode.None;
             _submitFlashIndex = -1;
+            _menuInputUnlockAt = Time.unscaledTime + 0.65f;
             _debriefReturnAt = debriefAutoReturnSeconds > 0f ? Time.unscaledTime + debriefAutoReturnSeconds : -1f;
             ConfigureNavigation(_debriefingPanelGo, 0);
             UpdateTopBarStatus();
@@ -492,6 +514,7 @@ namespace SpaceVR
 
         public void StartReactorMission()
         {
+            _activeMode = ActiveGameMode.ReactorDelivery;
             if (_intro != null && _intro.IsInBlackVoid)
             {
                 BeginModeInitialization("РЕЖИМ: ДОСТАВКА ДАННЫХ НА «ОРИОН-7»", StartReactorMissionImmediate);
@@ -502,8 +525,11 @@ namespace SpaceVR
 
         private void StartReactorMissionImmediate()
         {
+            _activeMode = ActiveGameMode.ReactorDelivery;
             CloseAll();
+            if (_ringCourse == null) _ringCourse = FindAnyObjectByType<RingCourse>(FindObjectsInactive.Include);
             if (_ringCourse != null) _ringCourse.enabled = false;
+            if (_reactorMission == null) _reactorMission = FindAnyObjectByType<ReactorDeliveryMission>(FindObjectsInactive.Include);
             if (_reactorMission != null)
             {
                 _reactorMission.enabled = true;
@@ -520,6 +546,7 @@ namespace SpaceVR
 
         public void StartRingCourse()
         {
+            _activeMode = ActiveGameMode.RingCourse;
             if (_intro != null && _intro.IsInBlackVoid)
             {
                 BeginModeInitialization("РЕЖИМ: ТРЕНИРОВКА — КОЛЬЦА", StartRingCourseImmediate);
@@ -530,9 +557,12 @@ namespace SpaceVR
 
         private void StartRingCourseImmediate()
         {
+            _activeMode = ActiveGameMode.RingCourse;
             CloseAll();
+            if (_reactorMission == null) _reactorMission = FindAnyObjectByType<ReactorDeliveryMission>(FindObjectsInactive.Include);
             if (_reactorMission != null)
                 _reactorMission.StopMission();
+            if (_ringCourse == null) _ringCourse = FindAnyObjectByType<RingCourse>(FindObjectsInactive.Include);
             if (_ringCourse != null) _ringCourse.enabled = false;
             if (ship != null)
             {
@@ -607,13 +637,13 @@ namespace SpaceVR
 
         public void RestartCurrentMission()
         {
-            if (_reactorMission != null && _reactorMission.enabled)
+            if (_activeMode == ActiveGameMode.RingCourse)
             {
-                StartReactorMission();
+                StartRingCourse();
             }
             else
             {
-                StartRingCourse();
+                StartReactorMission();
             }
         }
 
