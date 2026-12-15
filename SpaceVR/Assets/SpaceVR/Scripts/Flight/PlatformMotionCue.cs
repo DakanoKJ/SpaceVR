@@ -37,7 +37,7 @@ namespace SpaceVR
         [Tooltip("Сглаживание ускорений, с")] public float accelSmoothing = 0.25f;
         [Tooltip("Предельная скорость наклона кресла, град/с")] public float maxTiltSpeed = 55f;
         [Tooltip("Вибрация кресла от тряски корпуса, ударов, торможения и форсажа, град")] public float vibration = 1.2f;
-        [Tooltip("Амплитуда тряски платформы в форсаже, град")] public float boostShake = 4.2f;
+        [Tooltip("Амплитуда тряски платформы в форсаже, град")] public float boostShake = 8.0f;
         [Tooltip("Покачивание от турбулентности на высокой скорости и в полёте, град")] public float turbulence = 0.85f;
 
         [Header("Направления (проверить на стенде)")]
@@ -247,12 +247,13 @@ namespace SpaceVR
             }
             VibrationLevel = Mathf.Clamp(vibAmp, 0f, 1.4f);
 
-            // Физически ощутимые для 2DOF/4DOF приводов частоты (1.6..2.6 Гц), которые не гасит фильтр X-DOF
+            // Тяжёлая 2DOF-капсула физически отрабатывает раскачку 1.1..1.8 Гц (0.35..0.45 с на полупериод) с крупной амплитудой
             float t = Time.time;
-            float waveP = Mathf.Sin(t * 10.0f) * 0.65f + Mathf.Sin(t * 15.5f) * 0.35f;
-            float waveR = Mathf.Cos(t * 11.5f + 0.8f) * 0.70f + Mathf.Sin(t * 16.5f) * 0.30f;
-            float vibPitch = waveP * (VibrationLevel * vibration + (boostActive ? boostShake : 0f));
-            float vibRoll = waveR * (VibrationLevel * vibration * 0.85f + (boostActive ? boostShake * 0.9f : 0f));
+            float waveP = Mathf.Sin(t * 7.2f) * 0.72f + Mathf.Sin(t * 10.5f) * 0.28f;
+            float waveR = Mathf.Cos(t * 8.4f + 0.8f) * 0.72f + Mathf.Sin(t * 11.8f) * 0.28f;
+            float boostScale = (boostActive && intensity > 0.05f) ? Mathf.Max(intensity, 0.85f) : 0f;
+            float vibPitch = waveP * (VibrationLevel * vibration * intensity + boostShake * boostScale);
+            float vibRoll = waveR * (VibrationLevel * vibration * 0.85f * intensity + boostShake * 0.9f * boostScale);
 
             // Покачивания от турбулентности на высокой скорости и форсаже
             float speedFactor = Mathf.Clamp01((ship.Speed - 35f) / 110f);
@@ -269,8 +270,8 @@ namespace SpaceVR
             pitch *= intensity; roll *= intensity;
             if (emergencyStop) { pitch = 0f; roll = 0f; vibPitch = 0f; vibRoll = 0f; }
 
-            // Оставляем запас хода до пределов кресла во время тряски, чтобы форсаж не упирался в потолок +21° и не срезал колебания
-            float shakeReserve = boostActive ? 4.0f : (VibrationLevel > 0.2f ? 2.0f : 0f);
+            // Запас хода до пределов кресла во время форсажа (7.5°), чтобы раскачка ±7..8° шла полностью без обрезки по потолку
+            float shakeReserve = boostActive ? 7.5f : (VibrationLevel > 0.2f ? 2.5f : 0f);
             pitch = Mathf.Clamp(pitch, pitchMin + shakeReserve, pitchMax - shakeReserve);
             roll = Mathf.Clamp(roll, -(rollLimit - shakeReserve), rollLimit - shakeReserve);
 
@@ -278,9 +279,9 @@ namespace SpaceVR
             _basePitch = Mathf.MoveTowards(_basePitch, pitch, step);
             _baseRoll = Mathf.MoveTowards(_baseRoll, roll, step);
 
-            // Накладываем вибрацию поверх базового угла
-            Pitch = Mathf.Clamp(_basePitch + vibPitch * intensity, pitchMin, pitchMax);
-            Roll = Mathf.Clamp(_baseRoll + vibRoll * intensity, -rollLimit, rollLimit);
+            // Накладываем раскачку поверх базового угла
+            Pitch = Mathf.Clamp(_basePitch + vibPitch, pitchMin, pitchMax);
+            Roll = Mathf.Clamp(_baseRoll + vibRoll, -rollLimit, rollLimit);
 
             Send(Pitch, Roll);
             UpdateStatusText();
@@ -305,10 +306,10 @@ namespace SpaceVR
             // Рыскание — скорость поворота, град/с; ускорения — в осях корабля, м/с²
             var rate = ship != null ? ship.LocalAngularVelocity : Vector3.zero;
             float t = Time.time;
-            float boostRumble = _boostActive && !emergencyStop ? 6.0f * intensity : 0f;
-            float vibHeave = Mathf.Sin(t * 13.5f) * (VibrationLevel * 2.5f + boostRumble);
-            float vibSurge = Mathf.Cos(t * 10.5f) * boostRumble * 0.75f;
-            float vibSway = Mathf.Sin(t * 12.0f + 0.7f) * boostRumble * 0.70f;
+            float boostRumble = (_boostActive && !emergencyStop && intensity > 0.05f) ? 14.0f * Mathf.Max(intensity, 0.85f) : 0f;
+            float vibHeave = Mathf.Sin(t * 9.2f) * (VibrationLevel * 3.0f + boostRumble);
+            float vibSurge = Mathf.Cos(t * 7.5f) * boostRumble * 0.85f;
+            float vibSway = Mathf.Sin(t * 8.6f + 0.7f) * boostRumble * 0.85f;
             _sender.Data.Set(outPitch, outRoll, rate.y,
                 Mathf.Clamp(_accLp.z + _kickPitch * 1.2f + vibSurge, -20f, 20f),
                 Mathf.Clamp(_accLp.x + _kickRoll * 1.2f + vibSway, -20f, 20f),
