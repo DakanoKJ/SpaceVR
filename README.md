@@ -1,57 +1,26 @@
 # SpaceVR
 
-VR-симулятор космического корабля для Unity: кабина под руль MOZA и платформу 4DOF (X-DOF).
+Учебный VR-симулятор полёта на космическом корабле, сделанный на Unity.
 
-## Структура репозитория
+## О чём проект
 
-```
-SpaceVR/
-├─ Art/
-│  ├─ Blender/CosmicShipCabine.blend   — исходник (кабина, корабль, астероиды)
-│  └─ Export/                          — FBX, выгруженные из Blender
-│     ├─ Ship.fbx
-│     └─ Asteroids/AST_*.fbx
-├─ UnityPackages/
-│  └─ SpaceVR_Assets.unitypackage      — модели + скрипты для импорта в Unity
-└─ SpaceVR/                            — Unity-проект (создаётся по инструкции ниже)
-```
+Игрок сидит внутри кабины космического корабля в VR-шлеме и управляет полётом в открытом космосе среди астероидов. В проекте есть два основных режима:
 
-## Создание Unity-проекта
+- **Трасса из колец** — полёт по маршруту в космосе с прохождением контрольных колец.
+- **Миссия доставки** — нужно пролететь через астероидное поле, добраться до космической станции и пристыковаться к ангару.
 
-1. **Unity Hub → Installs → Install Editor** → последняя **Unity 6 LTS** (6000.x).
-   Модули: *Windows Build Support (IL2CPP)*; для автономного Quest — ещё *Android Build Support* (с OpenJDK и SDK/NDK).
-2. **Unity Hub → Projects → New project** → шаблон **Universal 3D** (URP).
-   - Project name: `SpaceVR`
-   - Location: `D:\GitHub\SpaceVR`
-   
-   Проект появится в `...\SpaceVR\SpaceVR\` — внутри репозитория, `.gitignore` уже настроен.
-3. **Edit → Project Settings → XR Plug-in Management** → *Install XR Plugin Management* → вкладка Windows → включить **OpenXR**.
-   В *OpenXR → Enabled Interaction Profiles* добавить профиль своего шлема (Oculus Touch, Valve Index, HTC Vive и т.п.).
-4. **Window → Package Manager → Unity Registry** → установить **XR Interaction Toolkit**
-   (подтянет Input System; на вопрос о перезапуске редактора — Yes). Во вкладке *Samples* импортировать **Starter Assets**.
-5. **Edit → Project Settings → Player → Other Settings**:
-   - *Active Input Handling* → **Both** или **Input System Package (New)**.
-6. Импорт пакетов (**Assets → Import Package → Custom Package…**):
-   1. `UnityPackages/SpaceVR_Assets.unitypackage` — после импорта сам создаст материалы URP и префабы
-      (`Assets/SpaceVR/Materials`, `Assets/SpaceVR/Prefabs`). Повторно — меню **SpaceVR → Настроить материалы и префабы**.
-   2. Плагины стенда: `4DOF.unitypackage` (платформа X-DOF) и `MOZA.unitypackage` (руль MOZA).
-7. Постобработка для неона: на *Global Volume* сцены добавить **Bloom** (Threshold ≈ 1, Intensity ≈ 0.5–1).
+Внутри кабины работают приборные экраны, голографический указатель курса, анимированные руль и джойстик, а также звуки двигателя, форсажа и столкновений.
 
-## Первая сцена
+## Что поддерживается
 
-1. Перетащить в сцену `Assets/SpaceVR/Prefabs/Ship.prefab`.
-2. Добавить **XR Origin (XR Rig)** (*GameObject → XR → XR Origin*) и сделать его дочерним к `Ship_Root`;
-   поставить в позицию `PILOT_EyePoint` (минус высота глаз, если Tracking Origin = Floor).
-3. На `Ship_Root`: `PlatformMotionCue` — телеметрия для платформы 4DOF (приложение X-DOF читает общую память).
-   Для работы руля должен быть запущен MOZA Pit House.
-4. На любой объект: `CockpitCalibrator` — поля `CTRL_Wheel`, `CTRL_Clutch`, `CTRL_Brake`, `CTRL_Throttle`, `CTRL_Shifter`, `Cockpit_Root`, контроллер.
-5. Астероиды: `Assets/SpaceVR/Prefabs/AST_*.prefab` — у каждого выпуклый коллайдер и скрипт медленного вращения `AsteroidSpin`.
+Проект делался под интерактивный стенд, поэтому в нём есть поддержка:
+- **VR-шлема** (можно запускать и просто на мониторе без шлема);
+- **руля MOZA** и **джойстика Thrustmaster** (для тестов также работает клавиатура);
+- **подвижной платформы (2DOF / 4DOF)**, которая наклоняется при манёврах, трясётся на форсаже и реагирует на удары;
+- **виброжилета bHaptics** для тактильной отдачи во время полёта и столкновений.
 
-## Git
+## Что лежит в репозитории
 
-```
-git add -A
-git commit -m "Initial: models, Unity asset package"
-```
-Если Git для Windows ругается на *dubious ownership*:
-`git config --global --add safe.directory D:/GitHub/SpaceVR`
+- `SpaceVR/` — сам проект на Unity (внутри `SpaceVR/ReleaseBuild/` лежит готовая сборка под Windows).
+- `Art/` — 3D-модели корабля, кабины и астероидов из Blender.
+- `UnityPackages/` — дополнительные пакеты с ассетами и плагинами.
